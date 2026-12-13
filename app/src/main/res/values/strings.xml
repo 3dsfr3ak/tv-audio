@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Shairport</string>
+    <string name="app_name">TV Audio</string>
     <string name="root_access_title">Root access</string>
     <string name="root_access_checking">Requesting Magisk root access…</string>
     <string name="root_access_granted">Needed for NQPTP (AirPlay 2) and keeping Wi-Fi awake.</string>

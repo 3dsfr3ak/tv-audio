@@ -84,11 +84,11 @@ class VolumeSync(private val context: Context, private val localVolume: (Int, In
                 "ssnc/snam" -> EngineStatus.senderName(data)
                 "ssnc/pbeg" -> {
                     if (BuildConfig.DIAGNOSTIC_LOGS) Log.i(TAG, "Metadata playback event=$code")
-                    EngineStatus.playing(true)
+                    main.post { if (!socket.isClosed) EngineStatus.playing(true) }
                 }
                 "ssnc/pend", "ssnc/disc" -> {
                     if (BuildConfig.DIAGNOSTIC_LOGS) Log.i(TAG, "Metadata playback event=$code")
-                    EngineStatus.playing(false)
+                    main.post { if (!socket.isClosed) EngineStatus.playing(false) }
                 }
             }
         }

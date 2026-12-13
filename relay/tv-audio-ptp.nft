@@ -1,0 +1,12 @@
+# Example addresses from the RFC 5737 documentation ranges.
+define sender = 192.0.2.10
+define tv = 198.51.100.20
+
+table ip tv_audio_ptp {
+    chain prerouting {
+        type nat hook prerouting priority dstnat; policy accept;
+
+        ip saddr $sender ip daddr $tv udp dport 319 counter dnat to $tv:1319
+        ip saddr $sender ip daddr $tv udp dport 320 counter dnat to $tv:1320
+    }
+}

@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv_status_off">AirPlay-Empfänger ausgeschaltet</string>
+    <string name="tv_status_ready">Bereit. Wähle „%1$s“ im AirPlay-Menü.</string>
+    <string name="tv_status_waiting">Warte auf AirPlay im Netzwerk …</string>
+    <string name="tv_status_playing_unknown">Wiedergabe</string>
+    <string name="tv_status_playing">Wiedergabe von %1$s</string>
+    <string name="tv_start">Empfänger einschalten</string>
+    <string name="tv_stop">Empfänger ausschalten</string>
+    <string name="tv_cover_description">Albumcover</string>
+    <string name="tv_previous_description">Vorheriger Titel</string>
+    <string name="tv_play_pause">Abspielen oder pausieren</string>
+    <string name="tv_next_description">Nächster Titel</string>
+    <string name="lyrics_menu">Songtexte</string>
+    <string name="lyrics_import">LRC-Datei importieren</string>
+    <string name="lyrics_online_enable">Automatische LRCLIB-Suche einschalten</string>
+    <string name="lyrics_online_disable">Automatische LRCLIB-Suche ausschalten</string>
+    <string name="lyrics_online_explanation">TV Audio sendet Titel, Interpret sowie, falls vorhanden, Album und Dauer an LRCLIB. Bei mehreren Treffern wird die ähnlichste Version angezeigt.</string>
+    <string name="lyrics_online_confirm">Einschalten</string>
+    <string name="lyrics_remove">Songtext entfernen</string>
+    <string name="lyrics_import_empty">Kopiere eine LRC-Datei nach „Download“ oder „Download/TV Audio“ und öffne den Import erneut.</string>
+    <string name="lyrics_import_no_permission">Der Zugriff auf Downloads wurde abgelehnt.</string>
+    <string name="lyrics_import_track_missing">Die LRC-Datei braucht Titel und Interpret. Alternativ zuerst das passende Lied abspielen.</string>
+    <string name="lyrics_import_read_error">Die Datei konnte nicht gelesen werden.</string>
+    <string name="lyrics_import_invalid">Die Datei enthält keine gültigen LRC-Zeitstempel oder ist größer als 256 KB.</string>
+    <string name="lyrics_import_done">Songtext gespeichert.</string>
+    <string name="lyrics_waiting_position">Warte auf Wiedergabeposition …</string>
+    <string name="lyrics_no_picker">Auf diesem Gerät ist keine Dateiauswahl verfügbar.</string>
+    <string name="lyrics_offset_title">Songtext-Timing</string>
+    <string name="lyrics_offset_value">%1$+d ms · Plus zeigt den Text früher an.</string>
+    <string name="lyrics_offset_later">250 ms später</string>
+    <string name="lyrics_offset_reset">Auf null</string>
+    <string name="lyrics_offset_earlier">250 ms früher</string>
+    <string name="cover_settings">Cover</string>
+    <string name="cover_motion_enable">Bewegte Cover einschalten</string>
+    <string name="cover_motion_disable">Bewegte Cover ausschalten</string>
+    <string name="cover_motion_explanation">Sucht mit Titel, Interpret und Album bei Apple Music. Fehlt für diese Ausgabe ein bewegtes Cover, kann die Animation einer anderen Ausgabe desselben Songs erscheinen. Das Cover läuft stumm.</string>
+    <string name="tv_elapsed_description">%1$s abgespielt</string>
+    <string name="tv_remaining_description">%1$s verbleibend</string>
+    <string name="tv_remaining_time">−%1$s</string>
+    <string name="tv_estimated_time">≈%1$s</string>
+    <string name="tv_estimated_elapsed_description">Ungefähr %1$s abgespielt</string>
+    <string name="tv_estimated_remaining_description">Ungefähr %1$s verbleibend</string>
+    <string name="lyrics_radio_no_position">Live · Songposition unbekannt</string>
+</resources>

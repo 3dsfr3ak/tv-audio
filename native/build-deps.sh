@@ -66,7 +66,7 @@ unpack ffmpeg
   --disable-shared --enable-static --disable-programs --disable-doc --disable-debug \
   --disable-everything --disable-avdevice --disable-avfilter --disable-swscale --disable-network \
   --disable-jni --disable-mediacodec --disable-zlib --disable-bzlib --disable-lzma \
-  --disable-iconv --disable-sdl2 --enable-decoder=alac --enable-decoder=aac \
+  --disable-iconv --disable-sdl2 --enable-decoder=alac,aac,pcm_s16be \
   --enable-parser=aac --enable-protocol=file --enable-small --extra-libs='-lm -ldl'
 make -j"$jobs" && make install
 

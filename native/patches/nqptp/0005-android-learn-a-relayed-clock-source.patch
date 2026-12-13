@@ -1,0 +1,17 @@
+diff --git a/nqptp.c b/nqptp.c
+index 189c38a..48d34f3 100644
+--- a/nqptp.c
++++ b/nqptp.c
+@@ -409,6 +409,12 @@ int main(int argc, char **argv) {
+                     continue;
+                   clock_source_private_data *clocks_private = clients[client_id].clocks_private;
+                   int the_clock = find_clock_source_record(sender_string, clocks_private);
++                  if ((the_clock == -1) && ((buf[0] & 0xF) == Announce)) {
++                    // A relay on the LAN can deliver the timing from an address this
++                    // client never named -- an IPv4 sender while the AirPlay session
++                    // itself runs over IPv6, say. Learn the clock from its Announce.
++                    the_clock = create_clock_source_record(sender_string, clocks_private);
++                  }
+                   if (the_clock != -1) {
+                     clocks_private[the_clock].time_of_last_use =
+                         packet_time; // for garbage collection

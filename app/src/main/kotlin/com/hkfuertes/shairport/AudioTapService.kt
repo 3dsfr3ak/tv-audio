@@ -76,7 +76,7 @@ class AudioTapService : Service() {
     )
 
     companion object {
-        const val ACTION = "com.hkfuertes.shairport.AUDIO_TAP"
+        const val ACTION = "local.bravia.airplay.AUDIO_TAP"
         const val MSG_OPEN = 1
         const val KEY_SOCKET = "socket"
         /** Seconds, [MIN_LEAD] (the receiver's own) to [MAX_LEAD]: a change restarts the engine. */

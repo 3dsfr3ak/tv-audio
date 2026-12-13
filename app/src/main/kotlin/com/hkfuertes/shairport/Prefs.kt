@@ -2,7 +2,6 @@ package com.hkfuertes.shairport
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.os.Build
 import android.preference.PreferenceManager
 import android.provider.Settings
 
@@ -10,8 +9,9 @@ import android.provider.Settings
 @Suppress("DEPRECATION") // framework PreferenceManager, like the classic settings screen
 object Prefs {
     const val RECEIVER_ENABLED = "receiver_enabled"
-    /** AirPlay 2 (multi-room) needs NQPTP, which needs root; off means classic AirPlay. */
+    /** AirPlay 2 (multi-room) needs NQPTP; off means classic AirPlay. */
     const val AIRPLAY_2 = "airplay_2"
+    const val DEFAULT_SERVER_NAME = "TV Audio"
     const val SERVER_NAME = "server_name"
     const val MODEL = "model"
     const val START_AT_BOOT = "start_at_boot"
@@ -20,6 +20,9 @@ object Prefs {
     const val LINK_STREAM_VOLUME = "link_stream_volume"
     /** The sender's track as a media notification (NowPlaying.kt); no engine restart. */
     const val NOW_PLAYING = "now_playing"
+    const val LYRICS_OFFSET = "lyrics_offset"
+    const val MOTION_ARTWORK = "motion_artwork"
+    const val LRCLIB_ENABLED = "lrclib_enabled"
 
     /** What classic AirPlay advertises: the model choice only applies to AirPlay 2. */
     const val GENERIC_MODEL = "ShairportSync"
@@ -27,17 +30,18 @@ object Prefs {
     /** Typed as the settings screen stores them (EditTextPreference keeps Strings). */
     fun defaults(context: Context): Map<String, Any> = mapOf(
         RECEIVER_ENABLED to true,
-        AIRPLAY_2 to false,
-        SERVER_NAME to deviceName(context),
+        AIRPLAY_2 to true,
+        SERVER_NAME to DEFAULT_SERVER_NAME,
         MODEL to GENERIC_MODEL, // HomePod models can't be added to the Home app
-        START_AT_BOOT to false,
+        START_AT_BOOT to true,
         PLAYBACK_MODE to "stereo",
-        LINK_STREAM_VOLUME to true,
+        LINK_STREAM_VOLUME to false,
         NOW_PLAYING to false,
+        LRCLIB_ENABLED to false,
     )
 
     /** Volume on STREAM_MUSIC, not in the PCM; the audio tap's app gets it as the volume to play at. */
-    fun linkedVolume(preferences: SharedPreferences): Boolean = preferences.getBoolean(LINK_STREAM_VOLUME, true)
+    fun linkedVolume(preferences: SharedPreferences): Boolean = preferences.getBoolean(LINK_STREAM_VOLUME, false)
 
     /** Allowed values of list settings: anything else would break Shairport's configuration. */
     fun choices(context: Context): Map<String, List<String>> = mapOf(
@@ -69,13 +73,6 @@ object Prefs {
     fun disableRootFeatures(preferences: SharedPreferences) {
         preferences.edit().putBoolean(AIRPLAY_2, false).commit()
     }
-
-    /** Android's user-visible device name (Settings > About phone), e.g. "Xiaomi Pocophone F1". */
-    fun deviceName(context: Context): String =
-        Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)
-            ?.takeIf { it.isNotBlank() }
-            ?: if (Build.MODEL.startsWith(Build.MANUFACTURER, ignoreCase = true)) Build.MODEL
-            else "${Build.MANUFACTURER} ${Build.MODEL}"
 
     /**
      * Shairport's `airplay_device_id` (48 bits, like a MAC): apps can't read the Wi-Fi MAC. Derived

@@ -1,0 +1,245 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/tv_backdrop">
+
+    <ImageView
+        android:id="@+id/artwork_backdrop"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:alpha="0.58"
+        android:importantForAccessibility="no"
+        android:scaleType="centerCrop" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/tv_backdrop_shade"
+        android:importantForAccessibility="no" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="58dp"
+        android:paddingVertical="34dp">
+
+        <LinearLayout
+            android:id="@+id/artwork_column"
+            android:layout_width="@dimen/tv_artwork_size"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="58dp"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <FrameLayout
+                android:id="@+id/artwork_frame"
+                android:layout_width="@dimen/tv_artwork_size"
+                android:layout_height="@dimen/tv_artwork_size"
+                android:background="@drawable/tv_cover_surface"
+                android:clipToOutline="true"
+                android:elevation="20dp">
+
+                <ImageView
+                    android:id="@+id/artwork_placeholder"
+                    android:layout_width="82dp"
+                    android:layout_height="82dp"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/tv_music_note"
+                    android:tint="#A8DDF7" />
+
+                <ImageView
+                    android:id="@+id/album_cover"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:contentDescription="@string/tv_cover_description"
+                    android:scaleType="fitCenter"
+                    android:visibility="gone" />
+
+                <TextureView
+                    android:id="@+id/motion_artwork"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:importantForAccessibility="no" />
+            </FrameLayout>
+
+            <LinearLayout
+                android:id="@+id/playback_timeline"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <ProgressBar
+                    android:id="@+id/playback_progress"
+                    style="@android:style/Widget.Material.ProgressBar.Horizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="5dp"
+                    android:importantForAccessibility="no"
+                    android:indeterminate="false"
+                    android:max="1000"
+                    android:maxHeight="5dp"
+                    android:minHeight="5dp"
+                    android:progressDrawable="@drawable/tv_playback_progress" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="5dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/playback_elapsed"
+                        style="@style/TvPlaybackTime"
+                        android:layout_width="0dp"
+                        android:layout_weight="1" />
+
+                    <TextView
+                        android:id="@+id/playback_remaining"
+                        style="@style/TvPlaybackTime"
+                        android:layout_width="wrap_content"
+                        android:gravity="end" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/playback_content"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center_horizontal"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/receiver_brand"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:accessibilityHeading="true"
+                android:fontFamily="sans-serif-medium"
+                android:text="@string/app_name"
+                android:textColor="#FFFFFF"
+                android:textSize="52sp" />
+
+            <TextView
+                android:id="@+id/receiver_status"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:accessibilityLiveRegion="polite"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:maxLines="2"
+                android:textColor="#F4F7FF"
+                android:textSize="22sp" />
+
+            <TextView
+                android:id="@+id/track_details"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:textColor="#CED8EA"
+                android:textSize="19sp"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:id="@+id/lyrics_panel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="17dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/lyrics_previous"
+                    android:layout_width="match_parent"
+                    android:layout_height="24dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="#9BACCA"
+                    android:textSize="17sp" />
+
+                <TextView
+                    android:id="@+id/lyrics_current"
+                    android:layout_width="match_parent"
+                    android:layout_height="68dp"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center_vertical"
+                    android:maxLines="2"
+                    android:textColor="#FFFFFF"
+                    android:textSize="27sp" />
+
+                <TextView
+                    android:id="@+id/lyrics_next"
+                    android:layout_width="match_parent"
+                    android:layout_height="24dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="#9BACCA"
+                    android:textSize="17sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/playback_controls"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:background="@drawable/tv_glass_tray"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="4dp"
+                android:visibility="gone">
+
+                <ImageButton
+                    android:id="@+id/playback_previous"
+                    style="@style/TvTransportButton"
+                    android:contentDescription="@string/tv_previous_description"
+                    android:src="@drawable/tv_previous" />
+
+                <ImageButton
+                    android:id="@+id/playback_toggle"
+                    style="@style/TvTransportButton"
+                    android:contentDescription="@string/tv_play_pause"
+                    android:src="@drawable/tv_play_pause" />
+
+                <ImageButton
+                    android:id="@+id/playback_next"
+                    style="@style/TvTransportButton"
+                    android:contentDescription="@string/tv_next_description"
+                    android:src="@drawable/tv_next" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="13dp"
+                android:orientation="horizontal">
+
+                <ImageButton
+                    android:id="@+id/receiver_toggle"
+                    style="@style/TvUtilityButton"
+                    android:src="@drawable/tv_power" />
+
+                <ImageButton
+                    android:id="@+id/lyrics_import"
+                    style="@style/TvUtilityButton"
+                    android:layout_marginStart="8dp"
+                    android:contentDescription="@string/lyrics_menu"
+                    android:src="@drawable/tv_lyrics" />
+
+                <ImageButton
+                    android:id="@+id/cover_settings"
+                    style="@style/TvUtilityButton"
+                    android:layout_marginStart="8dp"
+                    android:contentDescription="@string/cover_settings"
+                    android:src="@drawable/tv_artwork" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

@@ -39,7 +39,6 @@ get ffmpeg.tar.gz https://github.com/FFmpeg/FFmpeg/archive/refs/tags/n8.1.2.tar.
 get util-linux.tar.xz https://www.kernel.org/pub/linux/utils/util-linux/v2.40/util-linux-2.40.4.tar.xz 5c1daf733b04e9859afdc3bd87cc481180ee0f88b5c0946b16fdec931975fb79
 EOF
 COPY native/build-deps.sh /usr/local/bin/
-RUN build-deps.sh arm64-v8a
 RUN build-deps.sh armeabi-v7a
 
 # Shairport Sync and NQPTP sources: pinned upstream commits plus our patches.
@@ -74,7 +73,7 @@ COPY --from=engine-src /src /
 FROM deps AS engine
 COPY --from=engine-src /src /src
 COPY native/build-engine.sh /usr/local/bin/
-RUN build-engine.sh arm64-v8a && build-engine.sh armeabi-v7a
+RUN build-engine.sh armeabi-v7a
 
 FROM scratch AS jnilibs
 COPY --from=engine /out /

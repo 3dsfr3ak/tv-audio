@@ -1,0 +1,98 @@
+--- a/android.c
++++ b/android.c
+@@ -22,6 +22,7 @@
+ #include <unistd.h>
+
+ #include "common.h"
++#include "dacp.h"
+ #include "mdns/mdns.h"
+ #include "metadata/hub.h"
+ #include "remote/remote.h"
+@@ -32,7 +33,7 @@
+
+ static JavaVM *java_vm;
+ static jclass engine_class;
+-static jmethodID publish_method, unpublish_method, now_playing_method;
++static jmethodID publish_method, unpublish_method, now_playing_method, dacp_target_method;
+ static void now_playing(struct metadata_bundle *m);
+ static pthread_t log_thread;
+ static int log_forwarding;
+@@ -50,8 +51,10 @@
+   publish_method =
+       (*env)->GetStaticMethodID(env, engine, "mdnsPublish", "(Ljava/lang/String;[BI[[B)V");
+   unpublish_method = (*env)->GetStaticMethodID(env, engine, "mdnsUnpublish", "()V");
+-  now_playing_method = (*env)->GetStaticMethodID(env, engine, "nowPlaying", "([B[B[B[BIJJDZ)V");
+-  return publish_method && unpublish_method && now_playing_method ? JNI_VERSION_1_6 : JNI_ERR;
++  now_playing_method = (*env)->GetStaticMethodID(env, engine, "nowPlaying", "([B[B[B[BIJJDZZ)V");
++  dacp_target_method = (*env)->GetStaticMethodID(env, engine, "setDacpTarget", "([B)V");
++  return publish_method && unpublish_method && now_playing_method && dacp_target_method
++             ? JNI_VERSION_1_6 : JNI_ERR;
+ }
+
+ // App processes have stdout and stderr on /dev/null; Shairport logs to stderr.
+@@ -261,17 +264,43 @@
+   (*env)->CallStaticVoidMethod(env, engine_class, unpublish_method);
+   for (uint32_t i = 0; i < remaining.count; i++)
+     publish(env, &remaining.rec[i]);
++  detach(env, attached);
++}
++
++// NsdManager discovers only the DACP port. Shairport sends commands to the RTSP peer's
++// address with the Active-Remote value from that session.
++static void android_dacp_set_id(const char *id) {
++  int attached;
++  JNIEnv *env = attach(&attached);
++  if (env == NULL)
++    return;
++  jbyteArray value = id != NULL ? bytes(env, id) : NULL;
++  (*env)->CallStaticVoidMethod(env, engine_class, dacp_target_method, value);
++  (*env)->DeleteLocalRef(env, value);
+   detach(env, attached);
+ }
+
++static void android_dacp_stop(void) { android_dacp_set_id(NULL); }
++
++JNIEXPORT void JNICALL Java_com_hkfuertes_shairport_Engine_dacpPort(
++    JNIEnv *env, __attribute__((unused)) jclass c, jstring id, jint port) {
++  if (id == NULL || port < 0 || port > 65535)
++    return;
++  const char *value = (*env)->GetStringUTFChars(env, id, NULL);
++  if (value != NULL) {
++    dacp_monitor_port_update_callback(value, (uint16_t)port);
++    (*env)->ReleaseStringUTFChars(env, id, value);
++  }
++}
++
+ mdns_backend mdns_android = {.name = "android",
+                              .mdns_start = android_start,
+                              .mdns_stop = NULL,
+                              .mdns_publish = android_publish,
+                              .mdns_unpublish = android_unpublish,
+                              .mdns_dacp_monitor_start = NULL,
+-                             .mdns_dacp_monitor_set_id = NULL,
+-                             .mdns_dacp_monitor_stop = NULL};
++                             .mdns_dacp_monitor_set_id = android_dacp_set_id,
++                             .mdns_dacp_monitor_stop = android_dacp_stop};
+
+ // Now playing (Engine.nowPlaying): the metadata hub's watcher, on whichever thread changed the
+ // hub, with it locked. The position is the track's when the sender last said, which Android
+@@ -309,7 +338,8 @@
+   jbyteArray artwork = bytes_or_null(env, m->npi.cover_art_pathname); // a file:// URI
+   (*env)->CallStaticVoidMethod(env, engine_class, now_playing_method, title, artist, album, artwork,
+                                (jint)m->player_state, duration, position,
+-                               (jdouble)m->airplay_volume, airplay_2);
++                               (jdouble)m->airplay_volume, airplay_2,
++                               (jboolean)(airplay_2 || m->dacp_server_active));
+   (*env)->DeleteLocalRef(env, title);
+   (*env)->DeleteLocalRef(env, artist);
+   (*env)->DeleteLocalRef(env, album);
+@@ -318,8 +348,7 @@
+ }
+
+ // The sender's remote control, from the app's now playing notification and Android's volume:
+-// AirPlay 2 only (its event channel). Classic AirPlay's DACP needs mDNS browsing, which the
+-// android backend doesn't do. No session: nothing happens.
++// Classic AirPlay uses DACP. AirPlay 2 can use its event channel.
+
+ JNIEXPORT void JNICALL Java_com_hkfuertes_shairport_Engine_remoteCommand(
+     __attribute__((unused)) JNIEnv *env, __attribute__((unused)) jclass c, jint command) {

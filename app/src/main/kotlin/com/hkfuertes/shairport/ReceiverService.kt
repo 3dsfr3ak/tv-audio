@@ -48,8 +48,6 @@ class ReceiverService : Service() {
     /** The engine's binder: the way to its remote control. */
     @Volatile private var engineControl: Messenger? = null
     private var engineConfig: String? = null
-    /** Retry unavailable root on the next receiver start, or an explicit AirPlay 2 request. */
-    private var rootUnavailable = false
     /** Optional root features; closing stdin restores Wi-Fi and stops NQPTP. */
     @Volatile private var rootHelper: Process? = null
     /** Worker tasks queued before onDestroy must not start an engine afterwards. */
@@ -59,12 +57,22 @@ class ReceiverService : Service() {
         when (message.what) {
             EngineService.MSG_NOW_PLAYING -> {
                 val data = message.data
-                val track = data.takeIf { it.getInt(NowPlaying.KEY_STATE) >= PlaybackState.STATE_PAUSED }
-                EngineStatus.track(
-                    track?.getString(MediaMetadata.METADATA_KEY_TITLE),
-                    track?.getString(MediaMetadata.METADATA_KEY_ARTIST),
-                    track?.getString(MediaMetadata.METADATA_KEY_ALBUM),
-                )
+                val state = data.getInt(NowPlaying.KEY_STATE)
+                val track = data.takeIf { state >= PlaybackState.STATE_PAUSED }
+                val lyricsFrame = data.getLong(NowPlaying.KEY_LYRICS_FRAME, -1)
+                val lyricsTiming = if (lyricsFrame >= 0) {
+                    LyricsTiming(lyricsFrame, data.getLong(NowPlaying.KEY_LYRICS_AT))
+                } else null
+                EngineStatus.updateTrack(EngineStatus.Track(
+                    title = track?.getString(MediaMetadata.METADATA_KEY_TITLE),
+                    artist = track?.getString(MediaMetadata.METADATA_KEY_ARTIST),
+                    album = track?.getString(MediaMetadata.METADATA_KEY_ALBUM),
+                    artworkUri = track?.getString(MediaMetadata.METADATA_KEY_ART_URI),
+                    remoteAvailable = data.getBoolean(NowPlaying.KEY_REMOTE),
+                    playbackActive = track != null,
+                    durationMs = track?.getLong(MediaMetadata.METADATA_KEY_DURATION, -1) ?: -1,
+                ), lyricsTiming, data.getLong(NowPlaying.KEY_POSITION, -1),
+                    state == PlaybackState.STATE_PLAYING, SystemClock.elapsedRealtime())
                 nowPlaying.update(data)
             }
             EngineService.MSG_ADVERTISED -> EngineStatus.advertised(message.arg1 != 0, message.arg2 != 0)
@@ -107,7 +115,7 @@ class ReceiverService : Service() {
         if (BuildConfig.DIAGNOSTIC_LOGS) Log.i(TAG, "Setting changed key=$key")
         if (key == Prefs.RECEIVER_ENABLED && !preferences.getBoolean(Prefs.RECEIVER_ENABLED, true)) stopSelf()
         else if (key == Prefs.NOW_PLAYING) nowPlaying.enabled = preferences.getBoolean(Prefs.NOW_PLAYING, false)
-        else onWorker { startEngine() } // no-op unless the resulting configuration changed
+        else if (key !in setOf(Prefs.LRCLIB_ENABLED, Prefs.LYRICS_OFFSET, Prefs.MOTION_ARTWORK)) onWorker { startEngine() } // no-op unless the resulting configuration changed
     }
 
     override fun onCreate() {
@@ -136,8 +144,10 @@ class ReceiverService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (intent?.action == NowPlaying.ACTION_REMOTE) { // the now playing notification's buttons
-            remote(intent.getIntExtra(NowPlaying.EXTRA_COMMAND, -1))
+        if (intent?.action == NowPlaying.ACTION_REMOTE) {
+            if (EngineStatus.track.remoteAvailable) {
+                remote(intent.getIntExtra(NowPlaying.EXTRA_COMMAND, -1))
+            }
             return START_STICKY
         }
         startForeground(NOTIFICATION_ID, buildNotification(getString(R.string.notification_starting)))
@@ -191,7 +201,7 @@ class ReceiverService : Service() {
         if (destroyed) return
         val preferences = Prefs.get(this)
         val name = value(preferences, Prefs.SERVER_NAME)
-        val airplay2 = preferences.getBoolean(Prefs.AIRPLAY_2, false)
+        val airplay2 = BuildConfig.AIRPLAY_2_ENABLED && preferences.getBoolean(Prefs.AIRPLAY_2, false)
         val config = config(preferences, name, airplay2)
         if (engine != null && config == engineConfig) {
             notifyForeground(getString(R.string.notification_active, name))
@@ -201,16 +211,18 @@ class ReceiverService : Service() {
         stopEngine()
         awaitEngineExit() // also one left by a previous instance of this service
         val configFile = File(filesDir, CONFIG_FILE)
-        val shm = getExternalFilesDir(null)?.let { File(it, SHM_DIRECTORY) }
+        // Without root NQPTP runs as this app's own uid, so the interface must live in the
+        // app's files directory: an app cannot write to /data/media directly.
+        val shm = if (airplay2) File(filesDir, SHM_DIRECTORY) else null
         shm?.let(::awaitDataBindMount)
         try {
             shm?.mkdirs()
-            if (airplay2 || !rootUnavailable) {
+            if (airplay2) {
                 if (shm?.isDirectory == true) startRoot(airplay2, shm)
                 else Prefs.disableRootFeatures(preferences)
             }
             // Root refusal (or a setting changed during its prompt): restart in the actual mode.
-            if (destroyed || airplay2 != preferences.getBoolean(Prefs.AIRPLAY_2, false)) {
+            if (destroyed || (airplay2 && !preferences.getBoolean(Prefs.AIRPLAY_2, false))) {
                 stopRoot(rootHelper)
                 onWorker { startEngine() }
                 return
@@ -313,21 +325,26 @@ class ReceiverService : Service() {
     private fun enginePid(): Int? = getSystemService(ActivityManager::class.java).runningAppProcesses
         ?.firstOrNull { it.processName == "$packageName:engine" }?.pid
 
-    /** With root, protect Wi-Fi automatically; classic AirPlay still works without it. */
+    /** Starts the NQPTP helper for AirPlay 2 timing (through su when there is one) and Wi-Fi protection. */
     private fun startRoot(airplay2: Boolean, shm: File) {
-        val userId = android.os.Process.myUid() / PER_USER_RANGE
         val script = rootScript(
             "${applicationInfo.nativeLibraryDir}/libnqptp.so",
-            "/data/media/$userId/Android/data/$packageName/files/${shm.name}",
+            shm.absolutePath,
             airplay2,
         )
         val process = try {
             ProcessBuilder("su", "-c", script).redirectErrorStream(true).start()
         } catch (error: IOException) {
-            rootUnavailable = true
-            if (airplay2) Log.w(TAG, "No su; starting classic AirPlay", error)
-            Prefs.disableRootFeatures(Prefs.get(this))
-            return
+            // No root: NQPTP runs as this app's own user on the unprivileged ports 1319/1320
+            // (native/patches/nqptp), fed by the PTP relay that moves 319/320 here.
+            Log.i(TAG, "No su; starting NQPTP unprivileged on the relay ports", error)
+            try {
+                ProcessBuilder("/system/bin/sh", "-c", script).redirectErrorStream(true).start()
+            } catch (childError: IOException) {
+                Log.w(TAG, "No shell; starting classic AirPlay", childError)
+                Prefs.disableRootFeatures(Prefs.get(this))
+                return
+            }
         }
         rootHelper = process
         val ready = CountDownLatch(1)
@@ -350,7 +367,6 @@ class ReceiverService : Service() {
             onWorker {
                 if (rootHelper === process && !destroyed) {
                     Log.w(TAG, "Root helper exited; starting without root")
-                    rootUnavailable = true
                     Prefs.disableRootFeatures(Prefs.get(this))
                     stopEngine()
                     startEngine()
@@ -358,12 +374,10 @@ class ReceiverService : Service() {
             }
         }, "root-log").start()
         if (!ready.await(ROOT_START_TIMEOUT_S, TimeUnit.SECONDS) || !rootReady) {
-            rootUnavailable = true
             Prefs.disableRootFeatures(Prefs.get(this))
             stopRoot(process)
             return
         }
-        rootUnavailable = false
         if (airplay2 && !EngineStatus.nqptp) Prefs.disableRootFeatures(Prefs.get(this))
     }
 
@@ -375,12 +389,12 @@ class ReceiverService : Service() {
         EngineStatus.nqptpRunning(false)
     }
 
-    // No port override: use Shairport's defaults, 7000 for AirPlay 2 and 5000 for classic.
     private fun config(preferences: SharedPreferences, name: String, airplay2: Boolean): String {
         val tap = AudioTapService.tap
         return """
         general = {
           name = ${quote(name)};
+          port = ${if (airplay2) AIRPLAY_2_PORT else CLASSIC_RAOP_PORT};
           model = ${quote(if (airplay2) value(preferences, Prefs.MODEL) else Prefs.GENERIC_MODEL)};
           playback_mode = ${quote(value(preferences, Prefs.PLAYBACK_MODE))};
           output_backend = "aaudio";
@@ -395,6 +409,7 @@ class ReceiverService : Service() {
         };
         metadata = {
           enabled = "yes";
+          progress_interval = 0.25; // audible frame position for synced lyrics
           include_cover_art = "yes"; // for NowPlaying, through the metadata hub (patch 0010)
           cover_art_cache_directory = ${quote(File(cacheDir, "coverart").path)};
           socket_address = "127.0.0.1";
@@ -431,8 +446,8 @@ class ReceiverService : Service() {
 
     /**
      * Multicast for mDNS. The high-performance lock keeps the receiver reachable with the screen
-     * off up to Android 13; from 14 on it only works with the screen on. With root, automatic
-     * Wi-Fi protection forces low-latency mode independently of the AirPlay version.
+     * off up to Android 13; from 14 on it only works with the screen on. The optional AirPlay 2
+     * root helper also tries to force low-latency mode.
      */
     @Suppress("DEPRECATION") // WIFI_MODE_FULL_HIGH_PERF: the lock that still works before API 34
     private fun acquireWifiLocks() {
@@ -499,6 +514,8 @@ class ReceiverService : Service() {
         private const val CHANNEL_ID = "shairport_receiver"
         private const val NOTIFICATION_ID = 1
         private const val PER_USER_RANGE = 100000
+        private const val CLASSIC_RAOP_PORT = 5100
+        private const val AIRPLAY_2_PORT = 7100
         private const val CONFIG_FILE = "shairport-sync.conf"
         private const val SHM_DIRECTORY = "nqptp-shm"
         private const val MIN_UPTIME_FOR_RESTART_MS = 30_000L

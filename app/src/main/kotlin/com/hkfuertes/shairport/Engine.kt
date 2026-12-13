@@ -49,7 +49,7 @@ object Engine {
     /** Patch 0009: the volume the audio tap's app plays at, in percent (100 until linked volume sets it). */
     @JvmStatic external fun tapVolume(percent: Int)
 
-    /** Patch 0010: the sender's remote control (Shairport's simple_command_t), AirPlay 2 only. */
+    /** Remote commands use the sender's DACP or AirPlay 2 connection. */
     @JvmStatic private external fun remoteCommand(command: Int)
 
     /** Patch 0010: the sender's volume, AirPlay's -30..0 dB or -144 (mute), AirPlay 2 only. */
@@ -87,12 +87,14 @@ object Engine {
     /**
      * Patch 0010: Shairport's metadata hub changed (on that Shairport thread). For ReceiverService's
      * [NowPlaying] and status: [state] is Shairport's play_status_type, [positionMs] where the
-     * sender last said the track was (-1: unknown), [airplay2] whether [remote] reaches the sender.
+     * sender last said the track was (-1: unknown), [remoteAvailable] whether controls reach it.
      */
     @JvmStatic
     fun nowPlaying(
         title: ByteArray?, artist: ByteArray?, album: ByteArray?, artwork: ByteArray?,
         state: Int, durationMs: Long, positionMs: Long, airplayVolume: Double, airplay2: Boolean,
+        remoteAvailable: Boolean,
+        lyricsFrameMs: Long, lyricsDelayMs: Long,
     ) {
         if (BuildConfig.DIAGNOSTIC_LOGS && this.airplayVolume.compareTo(airplayVolume) != 0) {
             Log.i(TAG, "Volume hubDb=${this.airplayVolume} -> $airplayVolume state=$state remote=$airplay2")
@@ -107,12 +109,28 @@ object Engine {
             putLong(MediaMetadata.METADATA_KEY_DURATION, durationMs)
             putInt(NowPlaying.KEY_STATE, state)
             putLong(NowPlaying.KEY_POSITION, positionMs)
-            putBoolean(NowPlaying.KEY_REMOTE, airplay2)
+            putBoolean(NowPlaying.KEY_REMOTE, remoteAvailable)
+            if (lyricsFrameMs >= 0) {
+                putLong(NowPlaying.KEY_LYRICS_FRAME, lyricsFrameMs)
+                putLong(NowPlaying.KEY_LYRICS_AT, android.os.SystemClock.elapsedRealtime() + lyricsDelayMs)
+            }
         }
         runCatching { status?.send(Message.obtain(null, EngineService.MSG_NOW_PLAYING).apply { this.data = data }) }
     }
 
+    private val main = Handler(Looper.getMainLooper())
     internal lateinit var nsd: NsdManager
+    private val dacpDiscovery by lazy {
+        DacpDiscovery(nsd) { id, port -> remote.execute { dacpPort(id, port) } }
+    }
+
+    @JvmStatic
+    private external fun dacpPort(id: String, port: Int)
+
+    @JvmStatic
+    fun setDacpTarget(id: ByteArray?) {
+        main.post { dacpDiscovery.setTarget(id?.toString(Charsets.UTF_8)) }
+    }
     internal var status: Messenger? = null
     /** Written by Shairport's threads (synchronized), read by NsdManager's callbacks. */
     private val services = ConcurrentHashMap<String, Registration>()

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="tv_artwork_size">338dp</dimen>
+
+    <style name="TvTransportButton" parent="@android:style/Widget.Material.ImageButton">
+        <item name="android:layout_width">42dp</item>
+        <item name="android:layout_height">42dp</item>
+        <item name="android:layout_marginHorizontal">3dp</item>
+        <item name="android:background">@drawable/tv_glass_control</item>
+        <item name="android:focusable">true</item>
+        <item name="android:scaleType">center</item>
+        <item name="android:tint">@color/tv_control_foreground</item>
+    </style>
+
+    <style name="TvUtilityButton" parent="TvTransportButton">
+        <item name="android:layout_width">44dp</item>
+        <item name="android:layout_height">44dp</item>
+        <item name="android:layout_marginHorizontal">0dp</item>
+    </style>
+
+    <style name="TvPlaybackTime" parent="@android:style/Widget.Material.TextView">
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:fontFeatureSettings">tnum</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:textColor">#E3EDF9</item>
+        <item name="android:textSize">14sp</item>
+    </style>
+</resources>

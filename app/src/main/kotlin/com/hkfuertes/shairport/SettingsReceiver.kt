@@ -41,6 +41,7 @@ class SettingsReceiver : BroadcastReceiver() {
         val audio = context.getSystemService(AudioManager::class.java)
         val volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 /
             audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val track = EngineStatus.track
         val query = Uri.Builder()
             .appendQueryParameter(
                 "state",
@@ -51,11 +52,13 @@ class SettingsReceiver : BroadcastReceiver() {
                 },
             )
             .appendQueryParameter("volume", volume.toString())
+            .appendQueryParameter("remote", track.remoteAvailable.toString())
+            .appendQueryParameter("artwork", (track.artworkUri != null).toString())
         mapOf(
             "source" to EngineStatus.source,
-            "title" to EngineStatus.title,
-            "artist" to EngineStatus.artist,
-            "album" to EngineStatus.album,
+            "title" to track.title,
+            "artist" to track.artist,
+            "album" to track.album,
             "address" to EngineStatus.address,
             "mode" to if (!EngineStatus.advertising) null else if (EngineStatus.airplay2) "airplay2" else "classic",
         ).forEach { (key, value) -> if (value != null) query.appendQueryParameter(key, value) }
@@ -88,6 +91,9 @@ class SettingsReceiver : BroadcastReceiver() {
             val value = extras.get(EXTRA_VALUE) ?: error("value is required")
             require(value::class == default::class) {
                 "$key expects ${typeName(default)}; got ${typeName(value)}"
+            }
+            require(key != Prefs.AIRPLAY_2 || value != true || BuildConfig.AIRPLAY_2_ENABLED) {
+                "AirPlay 2 is disabled in this build"
             }
             // List settings take the value or its human label ("HomePod mini" = AudioAccessory5,1).
             val stored: Any = Prefs.choices(context)[key]?.let { allowed ->
@@ -125,9 +131,9 @@ class SettingsReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        const val ACTION_CONFIGURE = "com.hkfuertes.shairport.CONFIGURE_SETTINGS"
-        const val ACTION_LIST = "com.hkfuertes.shairport.LIST_SETTINGS"
-        const val ACTION_STATUS = "com.hkfuertes.shairport.GET_STATUS"
+        const val ACTION_CONFIGURE = "local.bravia.airplay.CONFIGURE_SETTINGS"
+        const val ACTION_LIST = "local.bravia.airplay.LIST_SETTINGS"
+        const val ACTION_STATUS = "local.bravia.airplay.GET_STATUS"
         const val EXTRA_KEY = "key"
         const val EXTRA_VALUE = "value"
         private const val TAG = "Shairport"

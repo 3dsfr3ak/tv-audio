@@ -1,0 +1,37 @@
+diff --git a/nqptp.c b/nqptp.c
+index 73b17f0..189c38a 100644
+--- a/nqptp.c
++++ b/nqptp.c
+@@ -212,9 +212,10 @@ int main(int argc, char **argv) {
+  
+   sockets_open_stuff.sockets_open = 0;
+ 
+-  // open PTP sockets
+-  open_sockets_at_port(NULL, 319, &sockets_open_stuff);
+-  open_sockets_at_port(NULL, 320, &sockets_open_stuff);
++  // open PTP sockets -- unprivileged ports on Android, where only the root user
++  // may bind below 1024; a relay on the LAN moves the PTP packets here.
++  open_sockets_at_port(NULL, 1319, &sockets_open_stuff);
++  open_sockets_at_port(NULL, 1320, &sockets_open_stuff);
+ 
+   epoll_fd = -1;
+ 
+@@ -369,7 +370,8 @@ int main(int argc, char **argv) {
+             } else if (recv_len >= (ssize_t)sizeof(struct ptp_common_message_header)) {
+ 
+               // check its credentials
+-              // the sending and receiving ports must be the same (i.e. 319 -> 319 or 320 -> 320)
++              // the sending and receiving ports must be the same (i.e. 319 -> 319 or 320 -> 320);
++              // a relay that rewrites only the destination leaves the sender's port alone.
+ 
+               // initialise the connection info
+               void *sender_addr = NULL;
+@@ -390,7 +392,7 @@ int main(int argc, char **argv) {
+                 sender_port = ntohs(sa4->sin_port);
+               }
+ 
+-              if (sender_port == receiver_port) {
++              if (sender_port == receiver_port || receiver_port == 1319 || receiver_port == 1320) {
+ 
+                 char sender_string[256];
+                 memset(sender_string, 0, sizeof(sender_string));

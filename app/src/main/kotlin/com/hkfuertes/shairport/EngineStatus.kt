@@ -23,12 +23,27 @@ object EngineStatus {
     @Volatile var source: String? = null
         private set
     @Volatile private var sourceName: String? = null
-    /** Current track from Shairport's metadata hub (Engine.nowPlaying), null when unknown or stopped. */
-    @Volatile var title: String? = null
+    data class Track(
+        val title: String? = null,
+        val artist: String? = null,
+        val album: String? = null,
+        val artworkUri: String? = null,
+        val remoteAvailable: Boolean = false,
+        val playbackActive: Boolean = false,
+        val durationMs: Long = -1,
+    )
+
+    @Volatile var track = Track()
         private set
-    @Volatile var artist: String? = null
+
+    @Volatile var lyricsTiming: LyricsTiming? = null
         private set
-    @Volatile var album: String? = null
+
+    @Volatile private var reportedPositionMs = -1L
+    @Volatile private var reportedAtMs = 0L
+    @Volatile private var playingNow = false
+    @Volatile private var trackEstimate: TrackEstimate? = null
+    @Volatile internal var radioTiming = false
         private set
 
     private val listeners = CopyOnWriteArraySet<() -> Unit>()
@@ -73,13 +88,65 @@ object EngineStatus {
 
     fun playing(playing: Boolean) {
         source = if (playing) sourceName ?: "AirPlay" else null
-        if (!playing) track(null, null, null) else changed()
+        if (!playing) {
+            lyricsTiming = null
+            reportedPositionMs = -1
+            reportedAtMs = 0
+            playingNow = false
+            trackEstimate = null
+            radioTiming = false
+            track = Track()
+        }
+        changed()
     }
 
-    fun track(title: String?, artist: String?, album: String?) {
-        this.title = title
-        this.artist = artist
-        this.album = album
+    internal fun songPosition(nowMs: Long): SongPosition? {
+        lyricsTiming?.let { return SongPosition(it.positionAt(nowMs)) }
+        val reported = reportedPositionMs
+        if (!radioTiming && reported >= 0) {
+            // The sender reports where it is, not where we are: keep it running until the
+            // next report. AirPlay 2 has no frame-accurate playout position, so this
+            // estimate is what drives the progress bar and the lyrics there.
+            val advance = if (playingNow) (nowMs - reportedAtMs).coerceAtLeast(0) else 0
+            return SongPosition(reported + advance)
+        }
+        return trackEstimate?.let { SongPosition(it.positionAt(nowMs), estimated = true) }
+    }
+
+    fun updateTrack(track: Track, timing: LyricsTiming?, positionMs: Long, playing: Boolean, nowMs: Long) {
+        val previous = this.track
+        val titleChanged = previous.title != track.title
+        if (!track.playbackActive || titleChanged ||
+            previous.artist != track.artist || previous.album != track.album
+        ) {
+            lyricsTiming = null
+        }
+        if (timing != null && track.playbackActive) lyricsTiming = timing
+        val wasRadio = radioTiming
+        val outsideTrack = track.durationMs > 0 && positionMs - 2_000 > track.durationMs
+        radioTiming = track.playbackActive && lyricsTiming == null &&
+            (outsideTrack || wasRadio && positionMs < 0 && !titleChanged)
+        val reported = positionMs.takeIf { track.playbackActive && !outsideTrack } ?: -1
+        val wasPlaying = playingNow
+        playingNow = playing && track.playbackActive
+        // AirPlay 2 sends the position once per now-playing message and then repeats the same
+        // value. Re-anchoring on every repeat would freeze the estimate, so only anchor when
+        // it actually moves (or playback starts).
+        if (reported != reportedPositionMs || (playingNow && !wasPlaying)) {
+            reportedPositionMs = reported
+            reportedAtMs = nowMs
+        }
+        trackEstimate = when {
+            !track.playbackActive || track.title.isNullOrBlank() -> null
+            titleChanged -> {
+                if (previous.playbackActive && !previous.title.isNullOrBlank()) {
+                    TrackEstimate(playingSinceMs = nowMs.takeIf { playing })
+                } else null
+            }
+            else -> trackEstimate?.withPlaybackState(playing, nowMs)
+        }
+        if (previous == track && wasRadio == radioTiming) return
+        this.track = track
         changed()
     }
 }

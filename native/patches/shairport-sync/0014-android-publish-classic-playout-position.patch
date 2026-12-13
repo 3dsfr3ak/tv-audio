@@ -1,0 +1,52 @@
+--- a/android.c
++++ b/android.c
+@@ -10,6 +10,7 @@
+ #include <android/log.h>
+ #include <errno.h>
+ #include <jni.h>
++#include <inttypes.h>
+ #include <pthread.h>
+ #include <signal.h>
+ #include <stdint.h>
+@@ -51,7 +52,7 @@
+   publish_method =
+       (*env)->GetStaticMethodID(env, engine, "mdnsPublish", "(Ljava/lang/String;[BI[[B)V");
+   unpublish_method = (*env)->GetStaticMethodID(env, engine, "mdnsUnpublish", "()V");
+-  now_playing_method = (*env)->GetStaticMethodID(env, engine, "nowPlaying", "([B[B[B[BIJJDZZ)V");
++  now_playing_method = (*env)->GetStaticMethodID(env, engine, "nowPlaying", "([B[B[B[BIJJDZZJJ)V");
+   dacp_target_method = (*env)->GetStaticMethodID(env, engine, "setDacpTarget", "([B)V");
+   return publish_method && unpublish_method && now_playing_method && dacp_target_method
+              ? JNI_VERSION_1_6 : JNI_ERR;
+@@ -331,6 +332,22 @@
+   if (pthread_rwlock_tryrdlock(&principal_conn_lock) == 0) {
+     airplay_2 = principal_conn != NULL && principal_conn->airplay_type == ap_2;
+     pthread_rwlock_unlock(&principal_conn_lock);
++  }
++  // Classic AirPlay maps a track's starting RTP frame to receiver-local audio playout.
++  // Convert the RAW monotonic deadline to a relative delay before crossing into Java.
++  jlong lyrics_frame_ms = -1, lyrics_delay_ms = 0;
++  if (!airplay_2 && m->player_state == PS_PLAYING && m->progress_string != NULL &&
++      m->frame_position_string != NULL && duration > 0) {
++    uint32_t frame;
++    uint64_t playout_ns;
++    if (sscanf(m->frame_position_string, "%" SCNu32 "/%" SCNu64, &frame, &playout_ns) == 2) {
++      int64_t delay_ms = ((int64_t)playout_ns - (int64_t)get_absolute_time_in_ns()) / 1000000;
++      int64_t frame_ms = (int64_t)(int32_t)(frame - m->progress_first_timestamp) * 1000 / 44100;
++      if (delay_ms >= -1000 && delay_ms <= 2000 && frame_ms >= 0 && frame_ms <= duration) {
++        lyrics_frame_ms = frame_ms;
++        lyrics_delay_ms = delay_ms;
++      }
++    }
+   }
+   jbyteArray title = bytes_or_null(env, m->npi.track_name);
+   jbyteArray artist = bytes_or_null(env, m->npi.artist_name);
+@@ -339,7 +356,8 @@
+   (*env)->CallStaticVoidMethod(env, engine_class, now_playing_method, title, artist, album, artwork,
+                                (jint)m->player_state, duration, position,
+                                (jdouble)m->airplay_volume, airplay_2,
+-                               (jboolean)(airplay_2 || m->dacp_server_active));
++                               (jboolean)(airplay_2 || m->dacp_server_active),
++                               lyrics_frame_ms, lyrics_delay_ms);
+   (*env)->DeleteLocalRef(env, title);
+   (*env)->DeleteLocalRef(env, artist);
+   (*env)->DeleteLocalRef(env, album);

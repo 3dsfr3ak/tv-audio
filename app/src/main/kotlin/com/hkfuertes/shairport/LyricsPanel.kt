@@ -37,7 +37,10 @@ internal class LyricsPanel(private val activity: Activity) {
     private val preferences = Prefs.get(activity)
     private val preferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         when (key) {
-            Prefs.LRCLIB_ENABLED -> refresh()
+            Prefs.LRCLIB_ENABLED -> {
+                if (automatic()) currentQuery()?.let(LrclibClient::forget)
+                refresh()
+            }
             Prefs.LYRICS_OFFSET -> renderLine()
         }
     }
@@ -104,6 +107,9 @@ internal class LyricsPanel(private val activity: Activity) {
 
 
     private fun automatic() = preferences.getBoolean(Prefs.LRCLIB_ENABLED, false)
+
+    private fun currentQuery(): LrclibQuery? =
+        query?.let { LrclibQuery.from(it.track, it.durationMs) }
 
     private fun refresh() {
         val id = ++request

@@ -20,6 +20,15 @@ internal object LrclibClient {
     private var nextRequestAt = 0L
     private var retryAt = 0L
 
+    /**
+     * A manual retry must reach the server again, so the cached miss is dropped first.
+     * Without this, turning the lyrics off and on again stays inside the 15 minute window.
+     */
+    @Synchronized
+    fun forget(query: LrclibQuery) {
+        misses.remove(query)
+    }
+
     @Synchronized
     fun fetch(query: LrclibQuery, stillActive: () -> Boolean): String? {
         val now = SystemClock.elapsedRealtime()

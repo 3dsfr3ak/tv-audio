@@ -26,6 +26,16 @@ git -C "$scratch/source" submodule update --init --recursive --depth=1 --jobs=4
 git -C "$scratch/source" apply --check "$project/video/airplayer.patch"
 git -C "$scratch/source" apply "$project/video/airplayer.patch"
 
+# The advertised model decides what the sender offers. macOS only offers "use as a
+# separate display" for a receiver that claims to be an Apple TV, so the value can be
+# overridden for experiments without touching the pinned sources.
+if [[ -n "${VIDEO_MODEL:-}" ]]; then
+    sed -i "s/#define GLOBAL_MODEL    \"AppleTV3,2\"/#define GLOBAL_MODEL    \"${VIDEO_MODEL}\"/" \
+        "$scratch/source/app/src/main/cpp/third_party/UxPlay/lib/global.h"
+    grep -q "GLOBAL_MODEL    \"${VIDEO_MODEL}\"" \
+        "$scratch/source/app/src/main/cpp/third_party/UxPlay/lib/global.h"
+fi
+
 awk '/^FROM sdk AS apk/{exit} {print}' "$project/Dockerfile" > "$scratch/Containerfile"
 cat "$project/video/Dockerfile.stage" >> "$scratch/Containerfile"
 podman build --network=host --jobs=1 --secret "id=debug_keystore,src=$keystore" \

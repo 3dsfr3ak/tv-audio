@@ -37,7 +37,8 @@ object Prefs {
         PLAYBACK_MODE to "stereo",
         LINK_STREAM_VOLUME to false,
         NOW_PLAYING to false,
-        LRCLIB_ENABLED to false,
+        MOTION_ARTWORK to true,
+        LRCLIB_ENABLED to true,
     )
 
     /** Volume on STREAM_MUSIC, not in the PCM; the audio tap's app gets it as the volume to play at. */

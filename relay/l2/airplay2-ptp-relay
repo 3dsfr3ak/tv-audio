@@ -1,0 +1,373 @@
+#!/usr/bin/env python3
+"""Move a unicast AirPlay 2 PTP stream onto an Android receiver's unprivileged ports.
+
+An AirPlay 2 sender addresses its PTP timing (UDP 319/320) to the receiver's own
+IPv4 address. A host that is not the receiver never sees those packets, and an
+Android app cannot bind the ports anyway: kernel 4.9 has no
+ip_unprivileged_port_start, so everything below 1024 stays root-only.
+
+This daemon answers ARP for the receiver, forwards everything else untouched and
+rewrites only the two PTP destination ports to 1319/1320, where the patched
+NQPTP inside the app listens. The source address and port are left alone, so
+NQPTP still recognises the sender's clock by address.
+
+Only the sender is taken over: a host becomes a candidate when it asks for the
+receiver's address, and stays one only once it actually speaks the AirPlay
+control protocol. Everything else is released within seconds.
+
+Root is required: raw ARP frames, ip_forward, the nat table and the forward
+policy (ufw's is DROP).
+"""
+
+import argparse
+import ipaddress
+import os
+import re
+import signal
+import socket
+import struct
+import subprocess
+import time
+
+ETH_P_ARP = 0x0806
+ETH_P_IP = 0x0800
+BROADCAST = "ff:ff:ff:ff:ff:ff"
+ZERO_MAC = "00:00:00:00:00:00"
+
+
+def run(*args):
+    return subprocess.run(args, capture_output=True, text=True)
+
+
+def sysctl(name, value):
+    run("sysctl", "-qw", f"{name}={value}")
+
+
+def read_sysctl(name):
+    return run("sysctl", "-n", name).stdout.strip()
+
+
+def iface_mac(iface):
+    with open(f"/sys/class/net/{iface}/address") as handle:
+        return handle.read().strip()
+
+
+def macb(mac):
+    return bytes(int(part, 16) for part in mac.split(":"))
+
+
+def macs(raw):
+    return ":".join(f"{byte:02x}" for byte in raw)
+
+
+def route_iface(address):
+    out = run("ip", "-4", "route", "get", address).stdout
+    match = re.search(r" dev (\S+)", out)
+    return match.group(1) if match else None
+
+
+def iface_ipv4(iface):
+    out = run("ip", "-4", "-o", "addr", "show", "dev", iface).stdout
+    match = re.search(r" inet (\d+\.\d+\.\d+\.\d+)", out)
+    return match.group(1) if match else None
+
+
+def resolve_receiver(names):
+    """IPv4 address of the _airplay._tcp service carrying any of those names, from mDNS."""
+    out = run("avahi-browse", "-prt", "_airplay._tcp").stdout
+    for line in out.splitlines():
+        fields = line.split(";")
+        if len(fields) < 9 or fields[0] != "=" or fields[2] != "IPv4":
+            continue
+        if fields[3].replace("\\032", " ") in names:
+            return fields[7]
+    return None
+
+
+def arp_payload(op, sha, spa, tha, tpa):
+    return struct.pack(
+        "!2HBBH6s4s6s4s",
+        1, 0x0800, 6, 4, op,
+        macb(sha), socket.inet_aton(spa), macb(tha), socket.inet_aton(tpa),
+    )
+
+
+class Relay:
+    def __init__(self, tv, iface, host_ip, ports, airplay_ports, exclude, pinned, candidate_ttl,
+                 scan_window):
+        self.tv = tv
+        self.iface = iface
+        self.host_ip = host_ip
+        self.ports = ports
+        self.airplay_ports = airplay_ports
+        self.candidate_ttl = candidate_ttl
+        self.mac = iface_mac(iface)
+        self.tv_mac = None
+        self.excluded = set(exclude) | {host_ip, tv}
+        self.peers = {}
+        for address, mac in pinned:
+            self.peers[address] = {
+                "mac": mac, "seen": time.monotonic(), "confirmed": True, "pinned": True,
+            }
+        self.rules = []
+        self.sock = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(ETH_P_ARP))
+        self.sock.bind((iface, 0))
+        self.sock.setblocking(False)
+        # Frames for the receiver arrive addressed to our MAC once it is ours, so an
+        # ordinary AF_PACKET socket sees them without promiscuous mode.
+        self.sniff = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(0x0003))
+        self.sniff.bind((iface, 0))
+        self.sniff.setblocking(False)
+        self.counted = 0
+        self.last_count = 0
+        self.last_scan = 0.0
+        self.started = time.monotonic()
+        self.scan_window = scan_window
+        self.forwarded_before = read_sysctl("net.ipv4.ip_forward")
+        self.rp_filter_before = read_sysctl(f"net.ipv4.conf.{iface}.rp_filter")
+
+    # --- ARP -------------------------------------------------------------
+    def send_arp(self, dst_mac, payload):
+        self.sock.send(macb(dst_mac) + macb(self.mac) + struct.pack("!H", ETH_P_ARP) + payload)
+
+    def request(self, address):
+        self.send_arp(BROADCAST, arp_payload(1, self.mac, self.host_ip, ZERO_MAC, address))
+
+    def claim(self, address, mac, holder=None):
+        """Tell one host that the receiver lives at holder (our MAC by default)."""
+        self.send_arp(mac, arp_payload(2, holder or self.mac, self.tv, mac, address))
+
+    def neighbours(self):
+        found = {}
+        for line in run("ip", "-4", "neigh", "show", "dev", self.iface).stdout.splitlines():
+            match = re.match(r"(\d+\.\d+\.\d+\.\d+) lladdr ([\da-f:]+)", line)
+            if match:
+                found[match.group(1)] = match.group(2)
+        return found
+
+    def scan(self):
+        net = ipaddress.ip_network(f"{self.host_ip}/24", strict=False)
+        for address in net.hosts():
+            if str(address) != self.host_ip:
+                self.request(str(address))
+        time.sleep(0.4)
+        for address, mac in self.neighbours().items():
+            self.add(address, mac)
+
+    def add(self, address, mac, confirmed=False):
+        if address in self.excluded or mac == self.mac:
+            return
+        peer = self.peers.get(address)
+        if peer is None:
+            self.peers[address] = {
+                "mac": mac, "seen": time.monotonic(), "confirmed": confirmed, "pinned": False,
+            }
+        else:
+            peer["mac"] = mac
+            if confirmed:
+                peer["confirmed"] = True
+
+    def learn_from_arp(self):
+        """Whoever asks for the receiver's address is a candidate."""
+        while True:
+            try:
+                frame = self.sock.recv(2048)
+            except (BlockingIOError, OSError):
+                return
+            if len(frame) < 42 or frame[12:14] != b"\x08\x06":
+                continue
+            arp = frame[14:42]
+            if int.from_bytes(arp[6:8], "big") != 1:  # requests only
+                continue
+            if socket.inet_ntoa(arp[24:28]) != self.tv:
+                continue
+            self.add(socket.inet_ntoa(arp[14:18]), macs(arp[8:14]))
+
+    # --- inspection ------------------------------------------------------
+    def inspect(self):
+        """Confirm a candidate once it speaks AirPlay, and count the PTP frames."""
+        while True:
+            try:
+                frame = self.sniff.recv(65535)
+            except (BlockingIOError, OSError):
+                return
+            if len(frame) < 34 or frame[12:14] != b"\x08\x00":
+                continue
+            ip = frame[14:]
+            if socket.inet_ntoa(ip[16:20]) != self.tv:
+                continue
+            header = (ip[0] & 0x0F) * 4
+            source = socket.inet_ntoa(ip[12:16])
+            if ip[9] == 6:
+                tcp = ip[header:]
+                if len(tcp) >= 4 and int.from_bytes(tcp[2:4], "big") in self.airplay_ports:
+                    peer = self.peers.get(source)
+                    if peer:
+                        peer["confirmed"] = True
+            elif ip[9] == 17:
+                udp = ip[header:]
+                if len(udp) >= 4 and int.from_bytes(udp[2:4], "big") in self.ports:
+                    self.counted += 1
+                    # A host whose PTP reaches us *is* the sender: confirm it here rather than
+                    # from the control connection, which may run over IPv6 and never show up.
+                    self.add(source, macs(frame[6:12]), confirmed=True)
+
+    # --- kernel ----------------------------------------------------------
+    def iptables(self, args):
+        result = run("iptables", "-w", *args)
+        if result.returncode != 0:
+            raise SystemExit(f"iptables {args[0]} failed: {result.stderr.strip()}")
+
+    def up(self):
+        self.tv_mac = self.neighbours().get(self.tv)
+        if not self.tv_mac:
+            self.request(self.tv)
+            time.sleep(0.5)
+            self.tv_mac = self.neighbours().get(self.tv)
+        if not self.tv_mac:
+            raise SystemExit(f"cannot resolve the receiver {self.tv}")
+
+        sysctl("net.ipv4.ip_forward", 1)
+        sysctl(f"net.ipv4.conf.{self.iface}.rp_filter", 0)
+        sysctl(f"net.ipv4.conf.{self.iface}.send_redirects", 0)
+
+        for source, target in self.ports.items():
+            common = [
+                "-t", "nat", "-i", self.iface, "-d", self.tv,
+                "-p", "udp", "--dport", str(source),
+                "-j", "DNAT", "--to-destination", f"{self.tv}:{target}",
+            ]
+            self.iptables([common[0], common[1], "-A", "PREROUTING", *common[2:]])
+            self.rules.insert(0, [common[0], common[1], "-D", "PREROUTING", *common[2:]])
+
+        # ufw's forward policy is DROP: let exactly the receiver's traffic through.
+        for spec in (
+            ["-i", self.iface, "-d", self.tv, "-j", "ACCEPT"],
+            ["-i", self.iface, "-s", self.tv, "-j", "ACCEPT"],
+        ):
+            self.iptables(["-I", "FORWARD", "1", *spec])
+            self.rules.insert(0, ["-D", "FORWARD", *spec])
+
+    def down(self):
+        for rule in self.rules:
+            run("iptables", "-w", *rule)
+        self.rules.clear()
+        for address, peer in self.peers.items():
+            self.claim(address, peer["mac"], holder=self.tv_mac)
+        self.peers.clear()
+        sysctl("net.ipv4.ip_forward", self.forwarded_before or 0)
+        sysctl(f"net.ipv4.conf.{self.iface}.rp_filter", self.rp_filter_before or 1)
+
+    # --- loop ------------------------------------------------------------
+    def tick(self, verbose):
+        now = time.monotonic()
+        confirmed = any(peer["confirmed"] for peer in self.peers.values())
+        # Scan for a sender only briefly after start-up; afterwards candidates come from ARP
+        # alone, so an idle relay touches nobody.
+        if not confirmed and now - self.started < self.scan_window and now - self.last_scan > 10:
+            self.last_scan = now
+            self.scan()
+
+        for address, peer in list(self.peers.items()):
+            if not peer["confirmed"] and not peer["pinned"] and now - peer["seen"] > self.candidate_ttl:
+                self.claim(address, peer["mac"], holder=self.tv_mac)
+                del self.peers[address]
+                continue
+            self.claim(address, peer["mac"])
+
+        if verbose and now - self.last_count > 30:
+            self.last_count = now
+            print(
+                f"state: {len(self.peers)} peer(s), "
+                f"{sum(1 for p in self.peers.values() if p['confirmed'])} confirmed, "
+                f"{self.counted} ptp frames",
+                flush=True,
+            )
+
+
+def parse_ports(text):
+    ports = {}
+    for pair in text.split(","):
+        source, target = pair.split(":")
+        ports[int(source)] = int(target)
+    return ports
+
+
+def parse_peers(values):
+    peers = []
+    for value in values:
+        address, _, mac = value.partition("@")
+        peers.append((address, mac or None))
+    return peers
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--tv-name", action="append", default=[],
+                        help="mDNS name(s) of the receiver; repeatable")
+    parser.add_argument("--tv", help="receiver address, if mDNS is not wanted")
+    parser.add_argument("--iface", default="auto")
+    parser.add_argument("--host-ip", default="auto")
+    parser.add_argument("--ports", default="319:1319,320:1320")
+    parser.add_argument("--airplay-port", default="7100,7000", help="ports that confirm a sender")
+    parser.add_argument("--peer", action="append", default=[], help="pin a sender: ip[@mac]")
+    parser.add_argument("--exclude", action="append", default=[], help="never take this host over")
+    parser.add_argument("--candidate-ttl", type=float, default=8.0)
+    parser.add_argument("--scan-window", type=float, default=90.0,
+                        help="seconds after start-up in which to scan for a sender")
+    parser.add_argument("--interval", type=float, default=1.0)
+    parser.add_argument("--verbose", action="store_true")
+    args = parser.parse_args()
+
+    if os.geteuid() != 0:
+        raise SystemExit("must run as root (raw ARP, ip_forward, nat table)")
+
+    ports = parse_ports(args.ports)
+    airplay_ports = {int(port) for port in args.airplay_port.split(",") if port}
+
+    tv = args.tv
+    if not tv:
+        names = args.tv_name or ["BRAVIA Audio", "TV Audio"]
+        tv = resolve_receiver(names)
+        if not tv:
+            raise SystemExit(f"mDNS has no _airplay._tcp service called {names}")
+
+    iface = args.iface
+    if iface == "auto":
+        iface = route_iface(tv) or "eth0"
+    host_ip = args.host_ip
+    if host_ip == "auto":
+        host_ip = iface_ipv4(iface)
+        if not host_ip:
+            raise SystemExit(f"interface {iface} has no IPv4 address")
+
+    relay = Relay(tv, iface, host_ip, ports, airplay_ports, args.exclude,
+                  parse_peers(args.peer), args.candidate_ttl, args.scan_window)
+
+    def stop(signum, frame):
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+
+    relay.up()
+    print(
+        f"relay up: {tv} via {iface} ({host_ip}), receiver {relay.tv_mac}, "
+        f"ports {args.ports}, confirmation ports {args.airplay_port}",
+        flush=True,
+    )
+    try:
+        while True:
+            relay.learn_from_arp()
+            relay.inspect()
+            relay.tick(args.verbose)
+            time.sleep(args.interval)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        relay.down()
+        print("relay down, ARP and forwarding restored", flush=True)
+
+
+if __name__ == "__main__":
+    main()

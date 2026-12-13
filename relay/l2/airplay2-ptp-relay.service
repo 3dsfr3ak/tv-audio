@@ -1,0 +1,27 @@
+[Unit]
+Description=AirPlay 2 PTP relay (unicast 319/320 to the receiver's 1319/1320)
+Documentation=file:/usr/local/bin/airplay2-ptp-relay
+After=network-online.target avahi-daemon.service
+Wants=network-online.target avahi-daemon.service
+
+[Service]
+Type=simple
+# The receiver is found by its mDNS name, the interface and address from the route to it,
+# and the sender is learned: only a host that speaks AirPlay gets taken over.
+# "TV Audio" is the app's default name; "BRAVIA Audio" is kept for an install whose stored
+# name was never reset.
+#
+# Optional: --exclude keeps a host out of the ARP takeover for good, for example the machine
+# you administer the receiver from, so adb stays direct. Repeat it per host.
+#     --exclude 192.0.2.90
+ExecStart=/usr/local/bin/airplay2-ptp-relay \
+    --tv-name "TV Audio" \
+    --tv-name "BRAVIA Audio" \
+    --verbose
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target

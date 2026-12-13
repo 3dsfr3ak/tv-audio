@@ -1,5 +1,13 @@
 # PTP relay on a routed gateway
 
+This directory covers the **routed** model: the relay is already on the IPv4 path between
+sender and receiver, so it only translates the destination port.
+
+For a **flat network**, where the sender reaches the receiver directly, see
+[`l2/`](l2/README.md). That variant takes the receiver's address over with **ARP spoofing**
+and forwards everything else, so no routing change is needed. It is a layer-2
+man-in-the-middle for the sender it detects, and belongs on your own network only.
+
 See the [technical notes in German](DOKUMENTATION.md) for the packet path, receiver clock, and diagnostics.
 
 TV Audio's Android NQPTP backend listens on UDP 1319 and 1320. An explicitly configured Linux gateway can translate the destination ports for PTP sent over a routed link. Android then measures the clock offset on the television itself.

@@ -22,7 +22,9 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.Switch
 import android.widget.TextView
+import android.widget.Toast
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
@@ -86,6 +88,7 @@ class MainActivity : Activity() {
         lyrics = LyricsPanel(this)
         motionArtwork = MotionArtwork(this, findViewById<TextureView>(R.id.motion_artwork))
         findViewById<View>(R.id.cover_settings).setOnClickListener { showCoverSettings() }
+        findViewById<View>(R.id.receiver_settings).setOnClickListener { showReceiverSettings() }
         brand = findViewById(R.id.receiver_brand)
         content = findViewById(R.id.playback_content)
         artworkColumn = findViewById(R.id.artwork_column)
@@ -263,6 +266,43 @@ class MainActivity : Activity() {
         }
         shownEstimated = estimated
         timeline.visibility = View.VISIBLE
+    }
+
+    private fun showReceiverSettings() {
+        val options = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val horizontal = (24 * resources.displayMetrics.density).toInt()
+            setPadding(horizontal, 0, horizontal, 0)
+        }
+        fun addSwitch(label: Int, key: String, onChange: (Boolean) -> Boolean) {
+            val control = Switch(this).apply {
+                minHeight = (48 * resources.displayMetrics.density).toInt()
+                isFocusable = true
+                setText(label)
+                isChecked = preferences.getBoolean(key, false)
+                setOnClickListener {
+                    if (onChange(isChecked)) preferences.edit().putBoolean(key, isChecked).apply()
+                    else isChecked = preferences.getBoolean(key, false)
+                }
+            }
+            options.addView(control)
+        }
+        addSwitch(R.string.tv_video_enable, Prefs.VIDEO_ENABLED) { enabled ->
+            if (!enabled) true
+            else if (VideoReceiverControl.available(this)) {
+                Toast.makeText(this, R.string.tv_video_target, Toast.LENGTH_LONG).show()
+                true
+            } else {
+                Toast.makeText(this, R.string.tv_video_component_missing, Toast.LENGTH_LONG).show()
+                false
+            }
+        }
+        addSwitch(R.string.tv_classic_airplay, Prefs.CLASSIC_AIRPLAY) { true }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.tv_settings)
+            .setView(options)
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
     }
 
     private fun showCoverSettings() {

@@ -1,0 +1,256 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 814e78e..f131578 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -15,7 +15,7 @@ val localProps = Properties().apply {
+ android {
+     namespace = "io.github.seancheung.airplayer"
+     compileSdk = 35
+-    ndkVersion = "27.0.12077973"
++    ndkVersion = "27.2.12479018"
+ 
+     if (localProps.containsKey("storeFile")) {
+         signingConfigs {
+@@ -29,14 +29,14 @@ android {
+     }
+ 
+     defaultConfig {
+-        applicationId = "io.github.seancheung.airplayer"
++        applicationId = "local.tv.audio.video"
+         minSdk = 26
+         targetSdk = 35
+         versionCode = 8
+         versionName = "0.0.8"
+ 
+         ndk {
+-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
++            abiFilters += listOf("armeabi-v7a")
+         }
+ 
+         externalNativeBuild {
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index e1b3864..f2567bf 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -6,7 +6,6 @@
+     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+     <uses-permission android:name="android.permission.WAKE_LOCK" />
+-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+@@ -18,6 +17,11 @@
+          path to bring MainActivity to the front when a client connects. -->
+     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+ 
++    <permission
++        android:name="local.tv.audio.video.permission.CONTROL"
++        android:protectionLevel="signature" />
++    <uses-permission android:name="local.tv.audio.video.permission.CONTROL" />
++
+     <uses-feature android:name="android.software.leanback" android:required="false" />
+     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+ 
+@@ -34,15 +38,10 @@
+ 
+         <activity
+             android:name=".MainActivity"
+-            android:exported="true"
++            android:exported="false"
+             android:supportsPictureInPicture="true"
+             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+             android:launchMode="singleTop">
+-            <intent-filter>
+-                <action android:name="android.intent.action.MAIN" />
+-                <category android:name="android.intent.category.LAUNCHER" />
+-                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+-            </intent-filter>
+         </activity>
+ 
+         <service
+@@ -51,13 +50,9 @@
+             android:exported="false" />
+ 
+         <receiver
+-            android:name=".BootReceiver"
+-            android:enabled="true"
+-            android:exported="true">
+-            <intent-filter>
+-                <action android:name="android.intent.action.BOOT_COMPLETED" />
+-            </intent-filter>
+-        </receiver>
++            android:name=".TvAudioControlReceiver"
++            android:exported="true"
++            android:permission="local.tv.audio.video.permission.CONTROL" />
+ 
+         <provider
+             android:name="androidx.core.content.FileProvider"
+diff --git a/app/src/main/kotlin/io/github/seancheung/airplayer/Prefs.kt b/app/src/main/kotlin/io/github/seancheung/airplayer/Prefs.kt
+index 9b051f1..ea8f6d9 100644
+--- a/app/src/main/kotlin/io/github/seancheung/airplayer/Prefs.kt
++++ b/app/src/main/kotlin/io/github/seancheung/airplayer/Prefs.kt
+@@ -6,10 +6,10 @@ import android.media.MediaFormat
+ object Prefs {
+     const val NAME = "settings"
+ 
+-    const val SERVER_NAME = "server_name"; const val DEF_SERVER_NAME = "AirPlayer"
+-    const val SERVER_PORT = "server_port"; const val DEF_SERVER_PORT = 7000
+-    const val AUTO_START = "auto_start"; const val DEF_AUTO_START = true
+-    const val BOOT_AUTO_START = "boot_auto_start"; const val DEF_BOOT_AUTO_START = true
++    const val SERVER_NAME = "server_name"; const val DEF_SERVER_NAME = "TV Audio Video"
++    const val SERVER_PORT = "server_port"; const val DEF_SERVER_PORT = 7120
++    const val AUTO_START = "auto_start"; const val DEF_AUTO_START = false
++    const val BOOT_AUTO_START = "boot_auto_start"; const val DEF_BOOT_AUTO_START = false
+     const val H265_ENABLED = "h265_enabled"; const val DEF_H265_ENABLED = true
+     const val HLS_VIDEO_ENABLED = "hls_video_enabled"; const val DEF_HLS_VIDEO_ENABLED = true
+     // Max cast-video resolution: "1080" | "1440" | "2160" | "auto". 4K/auto lifts the H.264-only
+diff --git a/app/src/main/kotlin/io/github/seancheung/airplayer/TvAudioControlReceiver.kt b/app/src/main/kotlin/io/github/seancheung/airplayer/TvAudioControlReceiver.kt
+new file mode 100644
+index 0000000..5938ef5
+--- /dev/null
++++ b/app/src/main/kotlin/io/github/seancheung/airplayer/TvAudioControlReceiver.kt
+@@ -0,0 +1,27 @@
++package io.github.seancheung.airplayer
++
++import android.content.BroadcastReceiver
++import android.content.Context
++import android.content.Intent
++import androidx.core.content.ContextCompat
++import io.github.seancheung.airplayer.service.AirPlayService
++
++/** Exported solely to the TV Audio app signed with the same certificate. */
++class TvAudioControlReceiver : BroadcastReceiver() {
++    override fun onReceive(context: Context, intent: Intent) {
++        if (intent.action != "local.tv.audio.video.CONTROL") return
++        val enabled = intent.getBooleanExtra("enabled", false)
++        val preferences = context.getSharedPreferences(Prefs.NAME, Context.MODE_PRIVATE)
++        if (!preferences.edit().putBoolean(VIDEO_ALLOWED, enabled).commit()) return
++        val service = Intent(context, AirPlayService::class.java)
++        if (enabled) {
++            ContextCompat.startForegroundService(context, service.setAction(AirPlayService.ACTION_START_SERVER))
++        } else {
++            AirPlayService.runningInstance?.stopServer() ?: context.stopService(service)
++        }
++    }
++
++    companion object {
++        const val VIDEO_ALLOWED = "tv_audio_video_allowed"
++    }
++}
+diff --git a/app/src/main/kotlin/io/github/seancheung/airplayer/service/AirPlayService.kt b/app/src/main/kotlin/io/github/seancheung/airplayer/service/AirPlayService.kt
+index 6ad81b5..46a2cc3 100644
+--- a/app/src/main/kotlin/io/github/seancheung/airplayer/service/AirPlayService.kt
++++ b/app/src/main/kotlin/io/github/seancheung/airplayer/service/AirPlayService.kt
+@@ -1,7 +1,5 @@
+ package io.github.seancheung.airplayer.service
+ 
+-import io.github.seancheung.airplayer.music.AndroidMusicSink
+-import io.github.seancheung.airplayer.music.MusicReceiver
+ import android.app.Notification
+ import android.app.NotificationChannel
+ import android.app.NotificationManager
+@@ -31,6 +29,7 @@ import androidx.core.content.ContextCompat
+ import androidx.media.app.NotificationCompat as MediaNotificationCompat
+ import io.github.seancheung.airplayer.MainActivity
+ import io.github.seancheung.airplayer.Prefs
++import io.github.seancheung.airplayer.TvAudioControlReceiver
+ import io.github.seancheung.airplayer.R
+ import io.github.seancheung.airplayer.audio.DacpController
+ import io.github.seancheung.airplayer.audio.DmapParser
+@@ -50,7 +49,6 @@ import kotlinx.coroutines.flow.asStateFlow
+ class AirPlayService : Service(), RaopCallbackHandler {
+ 
+     private var nativeHandle = 0L
+-    private var musicReceiver: MusicReceiver? = null
+     private var nsdManager: NsdServiceManager? = null
+     private var wakeLock: PowerManager.WakeLock? = null
+     private var foregroundStarted = false
+@@ -183,6 +181,7 @@ class AirPlayService : Service(), RaopCallbackHandler {
+     }
+ 
+     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
++        runningInstance = this
+         if (intent?.action == ACTION_START_SERVER) {
+             promoteToForeground()
+             val prefs = getSharedPreferences(Prefs.NAME, Context.MODE_PRIVATE)
+@@ -202,6 +201,7 @@ class AirPlayService : Service(), RaopCallbackHandler {
+         val effectiveName = name.ifBlank { Prefs.DEF_SERVER_NAME }
+ 
+         val prefs = getSharedPreferences(Prefs.NAME, Context.MODE_PRIVATE)
++        if (!prefs.getBoolean(TvAudioControlReceiver.VIDEO_ALLOWED, false)) return
+         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "airplay:server").apply { acquire() }
+ 
+@@ -283,20 +283,6 @@ class AirPlayService : Service(), RaopCallbackHandler {
+         nsdManager?.registerRaop(raopName, port, raopTxt)
+         nsdManager?.registerAirplay(resolvedName, port, airplayTxt)
+ 
+-        // Transient pairing is available only when the receiver permits PIN-free access.
+-        if (!requirePin && android.os.Build.VERSION.SDK_INT >= 28) {
+-            runCatching {
+-                val musicName = "$resolvedName Music"
+-                val receiver = MusicReceiver(musicName, airplayTxt.getValue("deviceid"), ::AndroidMusicSink, ::log)
+-                musicReceiver = receiver
+-                receiver.start()
+-                nsdManager?.registerAirplay(musicName, receiver.port, receiver.records)
+-            }.onFailure {
+-                musicReceiver?.close()
+-                musicReceiver = null
+-                log("AirPlay 2 music unavailable: ${it.message}")
+-            }
+-        }
+         _serverState.value = ServerState.RUNNING
+         if (ensureServiceStarted) {
+             ContextCompat.startForegroundService(this, Intent(this, AirPlayService::class.java))
+@@ -353,8 +339,6 @@ class AirPlayService : Service(), RaopCallbackHandler {
+ 
+     /** Release native + nsd + renderers + per-session state. Does NOT touch service lifecycle. */
+     private fun _teardownSession() {
+-        musicReceiver?.close()
+-        musicReceiver = null
+         if (nativeHandle != 0L) {
+             NativeBridge.nativeStop(nativeHandle)
+             NativeBridge.nativeDestroy(nativeHandle)
+@@ -399,6 +383,7 @@ class AirPlayService : Service(), RaopCallbackHandler {
+     }
+ 
+     override fun onDestroy() {
++        if (runningInstance === this) runningInstance = null
+         stopServer()
+         mediaReceiver?.let {
+             try { unregisterReceiver(it) } catch (_: Exception) {}
+@@ -831,6 +816,9 @@ class AirPlayService : Service(), RaopCallbackHandler {
+     }
+ 
+     companion object {
++        // Accessed by the in-process signature-protected control receiver on the main thread.
++        internal var runningInstance: AirPlayService? = null
++            private set
+         private const val TAG = "AirPlayService"
+         private const val CHANNEL_ID = "airplay_service"
+         private const val LAUNCH_CHANNEL_ID = "airplay_launch"
+diff --git a/app/src/main/res/values-zh-rCN/strings.xml b/app/src/main/res/values-zh-rCN/strings.xml
+index aa0808b..26ea2fb 100644
+--- a/app/src/main/res/values-zh-rCN/strings.xml
++++ b/app/src/main/res/values-zh-rCN/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name">AirPlayer</string>
++    <string name="app_name">TV Audio Video</string>
+ 
+     <!-- Notification -->
+     <string name="notification_channel">AirPlayer</string>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 1e2b1eb..d3a1d6a 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name">AirPlayer</string>
++    <string name="app_name">TV Audio Video</string>
+ 
+     <!-- Notification -->
+     <string name="notification_channel">AirPlayer</string>

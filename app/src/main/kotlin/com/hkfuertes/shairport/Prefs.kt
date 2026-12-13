@@ -11,6 +11,8 @@ object Prefs {
     const val RECEIVER_ENABLED = "receiver_enabled"
     /** AirPlay 2 (multi-room) needs NQPTP; off means classic AirPlay. */
     const val AIRPLAY_2 = "airplay_2"
+    const val CLASSIC_AIRPLAY = "classic_airplay"
+    const val VIDEO_ENABLED = "video_enabled"
     const val DEFAULT_SERVER_NAME = "TV Audio"
     const val SERVER_NAME = "server_name"
     const val MODEL = "model"
@@ -31,6 +33,8 @@ object Prefs {
     fun defaults(context: Context): Map<String, Any> = mapOf(
         RECEIVER_ENABLED to true,
         AIRPLAY_2 to true,
+        CLASSIC_AIRPLAY to false,
+        VIDEO_ENABLED to false,
         SERVER_NAME to DEFAULT_SERVER_NAME,
         MODEL to GENERIC_MODEL, // HomePod models can't be added to the Home app
         START_AT_BOOT to true,
@@ -40,6 +44,10 @@ object Prefs {
         MOTION_ARTWORK to true,
         LRCLIB_ENABLED to true,
     )
+
+    fun useAirPlay2(preferences: SharedPreferences): Boolean =
+        BuildConfig.AIRPLAY_2_ENABLED && preferences.getBoolean(AIRPLAY_2, true) &&
+            !preferences.getBoolean(CLASSIC_AIRPLAY, false)
 
     /** Volume on STREAM_MUSIC, not in the PCM; the audio tap's app gets it as the volume to play at. */
     fun linkedVolume(preferences: SharedPreferences): Boolean = preferences.getBoolean(LINK_STREAM_VOLUME, false)

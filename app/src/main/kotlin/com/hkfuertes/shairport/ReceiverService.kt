@@ -113,9 +113,17 @@ class ReceiverService : Service() {
     /** Applies setting changes from any source (settings screen or adb's SettingsReceiver). */
     private val preferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { preferences, key ->
         if (BuildConfig.DIAGNOSTIC_LOGS) Log.i(TAG, "Setting changed key=$key")
-        if (key == Prefs.RECEIVER_ENABLED && !preferences.getBoolean(Prefs.RECEIVER_ENABLED, true)) stopSelf()
-        else if (key == Prefs.NOW_PLAYING) nowPlaying.enabled = preferences.getBoolean(Prefs.NOW_PLAYING, false)
-        else if (key !in setOf(Prefs.LRCLIB_ENABLED, Prefs.LYRICS_OFFSET, Prefs.MOTION_ARTWORK)) onWorker { startEngine() } // no-op unless the resulting configuration changed
+        when (key) {
+            Prefs.RECEIVER_ENABLED -> {
+                VideoReceiverControl.sync(this, preferences)
+                if (!preferences.getBoolean(Prefs.RECEIVER_ENABLED, true)) stopSelf()
+                else onWorker { startEngine() }
+            }
+            Prefs.VIDEO_ENABLED -> VideoReceiverControl.sync(this, preferences)
+            Prefs.NOW_PLAYING -> nowPlaying.enabled = preferences.getBoolean(Prefs.NOW_PLAYING, false)
+            Prefs.LRCLIB_ENABLED, Prefs.LYRICS_OFFSET, Prefs.MOTION_ARTWORK -> Unit
+            else -> onWorker { startEngine() }
+        }
     }
 
     override fun onCreate() {
@@ -151,6 +159,7 @@ class ReceiverService : Service() {
             return START_STICKY
         }
         startForeground(NOTIFICATION_ID, buildNotification(getString(R.string.notification_starting)))
+        VideoReceiverControl.sync(this, Prefs.get(this))
         onWorker { startEngine() }
         return START_STICKY
     }
@@ -201,7 +210,7 @@ class ReceiverService : Service() {
         if (destroyed) return
         val preferences = Prefs.get(this)
         val name = value(preferences, Prefs.SERVER_NAME)
-        val airplay2 = BuildConfig.AIRPLAY_2_ENABLED && preferences.getBoolean(Prefs.AIRPLAY_2, false)
+        val airplay2 = Prefs.useAirPlay2(preferences)
         val config = config(preferences, name, airplay2)
         if (engine != null && config == engineConfig) {
             notifyForeground(getString(R.string.notification_active, name))
@@ -222,7 +231,7 @@ class ReceiverService : Service() {
                 else Prefs.disableRootFeatures(preferences)
             }
             // Root refusal (or a setting changed during its prompt): restart in the actual mode.
-            if (destroyed || (airplay2 && !preferences.getBoolean(Prefs.AIRPLAY_2, false))) {
+            if (destroyed || (airplay2 && !Prefs.useAirPlay2(preferences))) {
                 stopRoot(rootHelper)
                 onWorker { startEngine() }
                 return

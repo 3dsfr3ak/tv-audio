@@ -239,6 +239,13 @@
                     android:layout_marginStart="8dp"
                     android:contentDescription="@string/cover_settings"
                     android:src="@drawable/tv_artwork" />
+
+                <ImageButton
+                    android:id="@+id/receiver_settings"
+                    style="@style/TvUtilityButton"
+                    android:layout_marginStart="8dp"
+                    android:contentDescription="@string/tv_settings"
+                    android:src="@drawable/tv_settings" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>

@@ -1,0 +1,12 @@
+FROM sdk AS video-apk
+COPY --from=ndk /opt/android-ndk-r27c /opt/android-sdk/ndk/27.2.12479018
+RUN apt-get update && apt-get install -y --no-install-recommends git make patch perl xz-utils \
+    && rm -rf /var/lib/apt/lists/* \
+    && "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'cmake;3.22.1'
+WORKDIR /work
+COPY . .
+RUN --mount=type=cache,target=/root/.gradle \
+    --mount=type=secret,id=debug_keystore,target=/run/secrets/debug_keystore \
+    printf '%s\n' 'storeFile=/run/secrets/debug_keystore' 'storePassword=android' 'keyAlias=androiddebugkey' 'keyPassword=android' > local.properties \
+    && ./gradlew --no-daemon --console=plain :app:assembleRelease \
+    && rm local.properties

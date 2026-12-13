@@ -42,4 +42,9 @@
     <string name="tv_estimated_elapsed_description">Ungefähr %1$s abgespielt</string>
     <string name="tv_estimated_remaining_description">Ungefähr %1$s verbleibend</string>
     <string name="lyrics_radio_no_position">Live · Songposition unbekannt</string>
+    <string name="tv_settings">Einstellungen</string>
+    <string name="tv_video_enable">AirPlay-Video</string>
+    <string name="tv_classic_airplay">AirPlay 1 (klassisch)</string>
+    <string name="tv_video_target">Wähle „TV Audio Video“ am iPhone.</string>
+    <string name="tv_video_component_missing">Die Komponente TV Audio Video muss installiert sein.</string>
 </resources>

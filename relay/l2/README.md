@@ -6,6 +6,13 @@ einem HomePod zu einer Multiroom-Gruppe zusammenfassen.
 Erreicht am 13.12.2026 auf einem Bravia mit Android TV 9 (Kernel 4.9.125,
 armv7l), App-Stand 1.9.2.
 
+> [!IMPORTANT]
+> **Sender und Empfänger müssen im selben L2-Segment sein.** mDNS (`_airplay._tcp`) und
+>PTP werden nicht geroutet. Hängt das iPhone in einem anderen WLAN, einem Gastnetz
+>oder einer anderen VLAN, findet es den Fernseher nicht sauber – die Verbindung
+>kommt zustande, aber es folgt keine RTSP-Anfrage und kein PTP. Das äußert sich wie
+>ein Empfängerdefekt, ist aber eine Netztopologie-Frage.
+
 > [!WARNING]
 > **Diese Variante arbeitet mit ARP-Spoofing.** Der Relay gibt sich gegenüber dem
 > Sender als Empfänger aus – ein ARP-MITM auf Layer 2 –, damit die unicast an den

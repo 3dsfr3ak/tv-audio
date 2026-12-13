@@ -1,0 +1,61 @@
+diff --git a/rtsp.c b/rtsp.c
+index 2ebd79f..12380c9 100644
+--- a/rtsp.c
++++ b/rtsp.c
+@@ -2778,38 +2778,38 @@ void handle_setup_2(rtsp_conn_info *conn, rtsp_message *req, rtsp_message *resp)
+               plist_t timing_peer_info = plist_dict_get_item(messagePlist, "timingPeerInfo");
+               if (timing_peer_info) {
+                 plist_t timingPeerInfoPlist = plist_new_dict();
+-                plist_t addresses = plist_new_array(); // to hold the device's interfaces
+-                plist_array_append_item(addresses, plist_new_string(conn->self_ip_string));
+-                //            debug(1,"self ip: \"%s\"", conn->self_ip_string);
+-  
++                plist_t addresses = plist_new_array(); // IPv4 interfaces only
++                // A relay that moves the PTP packets onto the unprivileged ports sees IPv4
++                // only. Pointing the sender at a link-local IPv6 address makes it send its
++                // timing there, where the receiver cannot bind port 319 and nothing arrives.
++                char timing_peer_ipv4[INET6_ADDRSTRLEN + 1];
++                memset(timing_peer_ipv4, 0, sizeof(timing_peer_ipv4));
++
+                 int oldState;
+                 pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &oldState); // make this un-cancellable
+                 struct ifaddrs *addrs, *iap;
+                 getifaddrs(&addrs);
+                 for (iap = addrs; iap != NULL; iap = iap->ifa_next) {
+-                  // debug(1, "Interface index %d, name: \"%s\"",if_nametoindex(iap->ifa_name),
+-                  // iap->ifa_name);
+                   if ((iap->ifa_addr) && (iap->ifa_netmask) && (iap->ifa_flags & IFF_UP) &&
+-                      ((iap->ifa_flags & IFF_LOOPBACK) == 0)) {
++                      ((iap->ifa_flags & IFF_LOOPBACK) == 0) &&
++                      (iap->ifa_addr->sa_family == AF_INET)) {
+                     char buf[INET6_ADDRSTRLEN + 1]; // +1 for a NUL
+                     memset(buf, 0, sizeof(buf));
+-                    if (iap->ifa_addr->sa_family == AF_INET6) {
+-                      struct sockaddr_in6 *addr6 = (struct sockaddr_in6 *)(iap->ifa_addr);
+-                      inet_ntop(AF_INET6, (void *)&addr6->sin6_addr, buf, sizeof(buf));
+-                      plist_array_append_item(addresses, plist_new_string(buf));
+-                    } else {
+-                      struct sockaddr_in *addr = (struct sockaddr_in *)(iap->ifa_addr);
+-                      inet_ntop(AF_INET, (void *)&addr->sin_addr, buf, sizeof(buf));
+-                      plist_array_append_item(addresses, plist_new_string(buf));
+-                    }
++                    struct sockaddr_in *addr = (struct sockaddr_in *)(iap->ifa_addr);
++                    inet_ntop(AF_INET, (void *)&addr->sin_addr, buf, sizeof(buf));
++                    if (timing_peer_ipv4[0] == '\0')
++                      strncpy(timing_peer_ipv4, buf, sizeof(timing_peer_ipv4) - 1);
++                    plist_array_append_item(addresses, plist_new_string(buf));
+                   }
+                 }
+                 freeifaddrs(addrs);
+                 pthread_setcancelstate(oldState, NULL);
+                 // Add the newly created timingPeerInfo iin the response
+                 plist_dict_set_item(timingPeerInfoPlist, "Addresses", addresses);
+-                plist_dict_set_item(timingPeerInfoPlist, "ID",
+-                                    plist_new_string(conn->self_ip_string));
++                plist_dict_set_item(
++                    timingPeerInfoPlist, "ID",
++                    plist_new_string(timing_peer_ipv4[0] != '\0' ? timing_peer_ipv4
++                                                                  : conn->self_ip_string));
+                 plist_dict_set_item(setupResponsePlist, "timingPeerInfo", timingPeerInfoPlist);
+               } else {
+                 debug(1, "SETUP on Connection %d: PTP setup -- no timingPeerInfo plist.",

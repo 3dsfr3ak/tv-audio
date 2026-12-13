@@ -497,6 +497,11 @@ Typische Befunde:
 
 ## 11. Grenzen
 
+- **Sender und Empfänger müssen im selben L2-Segment liegen.** mDNS und PTP werden
+  nicht geroutet. Ein Sender in einem anderen WLAN oder VLAN erreicht den
+  Fernseher nicht sauber: Die TCP-Verbindung kommt zustande, aber es folgt keine
+  RTSP-Anfrage und kein PTP – das sieht wie ein Empfängerdefekt aus, ist aber eine
+  Netztopologie-Frage.
 - **Der Relay ist ein L2-MITM für den Sender.** Fällt der Host aus, erreicht
   dieses Gerät den Fernseher nicht mehr.
 - **IPv4 ist Voraussetzung.** PTP muss über IPv4 kommen; das ist bei diesem

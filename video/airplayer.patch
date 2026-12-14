@@ -107,10 +107,10 @@ index 9b051f1..ea8f6d9 100644
      // Max cast-video resolution: "1080" | "1440" | "2160" | "auto". 4K/auto lifts the H.264-only
 diff --git a/app/src/main/kotlin/io/github/seancheung/airplayer/TvAudioControlReceiver.kt b/app/src/main/kotlin/io/github/seancheung/airplayer/TvAudioControlReceiver.kt
 new file mode 100644
-index 0000000..5938ef5
+index 0000000..52a6199
 --- /dev/null
 +++ b/app/src/main/kotlin/io/github/seancheung/airplayer/TvAudioControlReceiver.kt
-@@ -0,0 +1,27 @@
+@@ -0,0 +1,33 @@
 +package io.github.seancheung.airplayer
 +
 +import android.content.BroadcastReceiver
@@ -124,8 +124,13 @@ index 0000000..5938ef5
 +    override fun onReceive(context: Context, intent: Intent) {
 +        if (intent.action != "local.tv.audio.video.CONTROL") return
 +        val enabled = intent.getBooleanExtra("enabled", false)
++        val wake = intent.getBooleanExtra("wake", true)
 +        val preferences = context.getSharedPreferences(Prefs.NAME, Context.MODE_PRIVATE)
-+        if (!preferences.edit().putBoolean(VIDEO_ALLOWED, enabled).commit()) return
++        if (!preferences.edit()
++                .putBoolean(VIDEO_ALLOWED, enabled)
++                .putBoolean(WAKE_ALLOWED, wake)
++                .commit()
++        ) return
 +        val service = Intent(context, AirPlayService::class.java)
 +        if (enabled) {
 +            ContextCompat.startForegroundService(context, service.setAction(AirPlayService.ACTION_START_SERVER))
@@ -136,10 +141,11 @@ index 0000000..5938ef5
 +
 +    companion object {
 +        const val VIDEO_ALLOWED = "tv_audio_video_allowed"
++        const val WAKE_ALLOWED = "tv_audio_wake_allowed"
 +    }
 +}
 diff --git a/app/src/main/kotlin/io/github/seancheung/airplayer/service/AirPlayService.kt b/app/src/main/kotlin/io/github/seancheung/airplayer/service/AirPlayService.kt
-index 6ad81b5..46a2cc3 100644
+index 6ad81b5..516695b 100644
 --- a/app/src/main/kotlin/io/github/seancheung/airplayer/service/AirPlayService.kt
 +++ b/app/src/main/kotlin/io/github/seancheung/airplayer/service/AirPlayService.kt
 @@ -1,7 +1,5 @@
@@ -220,7 +226,37 @@ index 6ad81b5..46a2cc3 100644
          stopServer()
          mediaReceiver?.let {
              try { unregisterReceiver(it) } catch (_: Exception) {}
-@@ -831,6 +816,9 @@ class AirPlayService : Service(), RaopCallbackHandler {
+@@ -456,6 +441,9 @@ class AirPlayService : Service(), RaopCallbackHandler {
+         val firstConnection = _connectionCount.value == 0
+         _connectionCount.value++
+         log("Client connected (${_connectionCount.value})")
++        // Sony drops the audio and display path in standby, so a session cannot start
++        // there: wake the panel as soon as a client connects, like an Apple TV does.
++        wakeForConnection()
+         if (!firstConnection) return
+         // conn_init is only a tcp pre-auth signal. pin-required sessions must wait for
+         // onDisplayPin, otherwise the server ui can move before the client pin is current
+@@ -464,6 +452,19 @@ class AirPlayService : Service(), RaopCallbackHandler {
+         launchMainActivity()
+     }
+ 
++    private fun wakeForConnection() {
++        val allowed = getSharedPreferences(Prefs.NAME, Context.MODE_PRIVATE)
++            .getBoolean(TvAudioControlReceiver.WAKE_ALLOWED, true)
++        if (!allowed) return
++        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
++        if (pm.isInteractive) return
++        @Suppress("DEPRECATION")
++        pm.newWakeLock(
++            PowerManager.FULL_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
++            "airplay:wake",
++        ).acquire(10_000)
++    }
++
+     override fun onConnectionDestroy() {
+         _connectionCount.value = (_connectionCount.value - 1).coerceAtLeast(0)
+         if (_connectionCount.value == 0) {
+@@ -831,6 +832,9 @@ class AirPlayService : Service(), RaopCallbackHandler {
      }
  
      companion object {

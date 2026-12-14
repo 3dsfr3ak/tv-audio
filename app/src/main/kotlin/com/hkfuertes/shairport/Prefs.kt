@@ -13,6 +13,8 @@ object Prefs {
     const val AIRPLAY_2 = "airplay_2"
     const val CLASSIC_AIRPLAY = "classic_airplay"
     const val VIDEO_ENABLED = "video_enabled"
+    /** Wake the panel when a session connects; without it a session cannot start in standby. */
+    const val WAKE_ON_CONNECT = "wake_on_connect"
     const val DEFAULT_SERVER_NAME = "TV Audio"
     const val SERVER_NAME = "server_name"
     const val MODEL = "model"
@@ -35,6 +37,7 @@ object Prefs {
         AIRPLAY_2 to true,
         CLASSIC_AIRPLAY to false,
         VIDEO_ENABLED to false,
+        WAKE_ON_CONNECT to true,
         SERVER_NAME to DEFAULT_SERVER_NAME,
         MODEL to GENERIC_MODEL, // HomePod models can't be added to the Home app
         START_AT_BOOT to true,

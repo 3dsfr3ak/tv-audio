@@ -298,6 +298,7 @@ class MainActivity : Activity() {
             }
         }
         addSwitch(R.string.tv_classic_airplay, Prefs.CLASSIC_AIRPLAY) { true }
+        addSwitch(R.string.tv_wake_on_connect, Prefs.WAKE_ON_CONNECT) { true }
         AlertDialog.Builder(this)
             .setTitle(R.string.tv_settings)
             .setView(options)

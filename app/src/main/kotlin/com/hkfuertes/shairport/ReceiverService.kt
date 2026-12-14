@@ -25,6 +25,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.Message
 import android.os.Messenger
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import java.io.File
@@ -59,6 +60,7 @@ class ReceiverService : Service() {
                 val data = message.data
                 val state = data.getInt(NowPlaying.KEY_STATE)
                 val track = data.takeIf { state >= PlaybackState.STATE_PAUSED }
+                if (track != null) wakeForSession()
                 val lyricsFrame = data.getLong(NowPlaying.KEY_LYRICS_FRAME, -1)
                 val lyricsTiming = if (lyricsFrame >= 0) {
                     LyricsTiming(lyricsFrame, data.getLong(NowPlaying.KEY_LYRICS_AT))
@@ -203,6 +205,24 @@ class ReceiverService : Service() {
         // A socket closed meanwhile (a newer tap) fails here; that newer tap follows.
         runCatching { engineControl?.send(Message.obtain(null, EngineService.MSG_TAP).apply { this.data = data }) }
             .onFailure { Log.w(TAG, "Audio tap not handed to the engine", it) }
+    }
+
+    /**
+     * A session cannot start while the panel is off: Sony drops the audio path in standby, so
+     * the sender connects and is paused again within a second. Wake the device as soon as a
+     * session shows up, the way an Apple TV does.
+     */
+    private fun wakeForSession() {
+        if (!Prefs.get(this).getBoolean(Prefs.WAKE_ON_CONNECT, true)) return
+        val power = getSystemService(PowerManager::class.java) ?: return
+        if (power.isInteractive) return
+        @Suppress("DEPRECATION")
+        val lock = power.newWakeLock(
+            PowerManager.FULL_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+            "$TAG:airplay",
+        )
+        lock.acquire(10_000)
+        Log.i(TAG, "AirPlay session while asleep; woke the device")
     }
 
     /** (Re)starts the engine unless it is already running with the same configuration. */

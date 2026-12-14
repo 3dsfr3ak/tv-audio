@@ -20,6 +20,12 @@ internal object VideoReceiverControl {
         if (!available(context)) return
         val enabled = preferences.getBoolean(Prefs.RECEIVER_ENABLED, true) &&
             preferences.getBoolean(Prefs.VIDEO_ENABLED, false)
-        context.sendBroadcast(Intent(ACTION).setClassName(PACKAGE, RECEIVER).putExtra("enabled", enabled), PERMISSION)
+        val wake = preferences.getBoolean(Prefs.WAKE_ON_CONNECT, true)
+        context.sendBroadcast(
+            Intent(ACTION).setClassName(PACKAGE, RECEIVER)
+                .putExtra("enabled", enabled)
+                .putExtra("wake", wake),
+            PERMISSION,
+        )
     }
 }

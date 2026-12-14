@@ -10,3 +10,5 @@ The optional video component runs [AirPlayer](https://github.com/seancheung/airp
 The video endpoint uses TCP 7120. TV Audio continues to provide the separate audio endpoint. **AirPlay 1 (klassisch)** switches that audio endpoint to classic AirPlay and restarts the audio receiver. Both options start disabled.
 
 Run `./video/build.sh /path/to/debug.keystore /path/to/tv-audio-video.apk` on a Linux host with Podman. Use the same keystore as the TV Audio build. The control receiver requires the shared signing certificate.
+
+An experiment with an Apple TV 4K profile, and why macOS still offers only mirroring, is written up in [ERWEITERTER-BILDSCHIRM.md](ERWEITERTER-BILDSCHIRM.md) (German).

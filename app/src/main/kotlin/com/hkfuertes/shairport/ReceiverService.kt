@@ -208,12 +208,51 @@ class ReceiverService : Service() {
     }
 
     /**
+     * A session dies within about 150 ms while the panel is off - before any metadata arrives,
+     * so wakeForSession() fires too late. The incoming TCP connection on the AirPlay port shows
+     * up in /proc/net/tcp* well before that, so poll for it while the device sleeps. Kept off
+     * the main thread and deliberately cheap: no regex, no splitting, 100 ms.
+     */
+    private val wakeWatcher = Thread({
+        while (!destroyed) {
+            val asleep = getSystemService(PowerManager::class.java)?.isInteractive == false
+            if (asleep && Prefs.get(this).getBoolean(Prefs.WAKE_ON_CONNECT, true) && incomingConnection()) {
+                main.post { wakeForSession() }
+            }
+            try {
+                Thread.sleep(if (asleep) 100 else 500)
+            } catch (interrupted: InterruptedException) {
+                break
+            }
+        }
+    }, "wake-watcher").apply {
+        isDaemon = true
+        start()
+    }
+
+    /** True while an AirPlay client holds an established connection on the listening port. */
+    private fun incomingConnection(): Boolean {
+        for (path in arrayOf("/proc/net/tcp6", "/proc/net/tcp")) {
+            val lines = runCatching { File(path).readLines() }.getOrDefault(emptyList())
+            for (index in 1 until lines.size) {
+                val line = lines[index]
+                // 7100 = 0x1BBC (AirPlay 2), 5100 = 0x13EC (classic), state 01 = established
+                if (line.contains(" 01 ") &&
+                    (line.contains(":1BBC") || line.contains(":13EC"))
+                ) return true
+            }
+        }
+        return false
+    }
+
+    /**
      * A session cannot start while the panel is off: Sony drops the audio path in standby, so
      * the sender connects and is paused again within a second. Wake the device as soon as a
      * session shows up, the way an Apple TV does.
      */
     private fun wakeForSession() {
-        if (!Prefs.get(this).getBoolean(Prefs.WAKE_ON_CONNECT, true)) return
+        val preferences = Prefs.get(this)
+        if (!preferences.getBoolean(Prefs.WAKE_ON_CONNECT, true)) return
         val power = getSystemService(PowerManager::class.java) ?: return
         if (power.isInteractive) return
         @Suppress("DEPRECATION")
@@ -222,6 +261,17 @@ class ReceiverService : Service() {
             "$TAG:airplay",
         )
         lock.acquire(10_000)
+        if (preferences.getBoolean(Prefs.WAKE_TO_FOREGROUND, true)) {
+            // Turning the panel on is not enough: bring the receiver UI to the front as well, the
+            // way an Apple TV shows what is playing instead of leaving the home screen up.
+            startActivity(
+                Intent(this, MainActivity::class.java).addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT,
+                ),
+            )
+        }
         Log.i(TAG, "AirPlay session while asleep; woke the device")
     }
 

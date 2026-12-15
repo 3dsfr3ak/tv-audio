@@ -83,6 +83,9 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Started by the receiver when a session arrives: show the panel and wake the screen.
+        setTurnScreenOn(true)
+        setShowWhenLocked(true)
         preferences = Prefs.get(this)
         setContentView(R.layout.tv_receiver)
         lyrics = LyricsPanel(this)
@@ -299,6 +302,7 @@ class MainActivity : Activity() {
         }
         addSwitch(R.string.tv_classic_airplay, Prefs.CLASSIC_AIRPLAY) { true }
         addSwitch(R.string.tv_wake_on_connect, Prefs.WAKE_ON_CONNECT) { true }
+        addSwitch(R.string.tv_wake_to_foreground, Prefs.WAKE_TO_FOREGROUND) { true }
         AlertDialog.Builder(this)
             .setTitle(R.string.tv_settings)
             .setView(options)

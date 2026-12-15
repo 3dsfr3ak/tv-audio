@@ -18,8 +18,8 @@ android {
         applicationId 'local.bravia.airplay'
         minSdk 27 // AAudio is reliable from 8.1 (Oboe uses it from there)
         targetSdk 35
-        versionCode 24
-        versionName '1.10.5'
+        versionCode 27
+        versionName '1.10.8'
         testInstrumentationRunner 'android.test.InstrumentationTestRunner'
 
         ndk {

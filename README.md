@@ -8,6 +8,15 @@ Install the APK with ADB and open **TV Audio**. Choose the receiver from the Air
 
 TV Audio captures the sender's title, artist, and album information for the now-playing screen. Online lyrics and motion artwork are on by default; both can be switched off from their respective menus. Lyrics lookup uses LRCLIB. Motion artwork uses the Apple Music catalog. You can also import an LRC file from `Download` or `Download/TV Audio`.
 
+## Audio latency compensation
+
+`audio_backend_latency_offset_in_seconds` compensates a fixed per-device audio-path delay so a TV stays in sync with other AirPlay 2 receivers (negative values advance playback). It is available as **Audio-Versatz (Sekunden)** in the TV settings and through the `audio_backend_latency_offset_in_seconds` setting.
+
+| TV | Audio output | Tuned value (seconds) |
+| --- | --- | --- |
+| Sony BRAVIA 4K GB ATV3 | HDMI ARC soundbar | -0.150 |
+| Xiaomi MiTV-MSSP3 | TV speakers (no soundbar) | -0.200 |
+
 ## Optional video and classic AirPlay
 
 Open the gear icon for **AirPlay-Video** and **AirPlay 1 (klassisch)**. Both start off. Classic mode replaces the AirPlay 2 audio endpoint while selected. For mirroring and direct video from compatible apps, install the separately built [TV Audio Video component](video/README.md).

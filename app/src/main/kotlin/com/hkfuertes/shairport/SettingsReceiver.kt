@@ -102,7 +102,14 @@ class SettingsReceiver : BroadcastReceiver() {
                     ?: labels.indexOfFirst { it.equals(value as String, ignoreCase = true) }
                 require(index >= 0) { "$key must be one of $allowed or $labels" }
                 allowed[index]
-            } ?: value
+            } ?: if (key == Prefs.AUDIO_BACKEND_LATENCY_OFFSET_IN_SECONDS) {
+                val seconds = Prefs.parseLatencyOffset(value as String)
+                require(seconds != null) {
+                    "$key must be a finite number of seconds between " +
+                        "-${Prefs.MAX_AUDIO_LATENCY_OFFSET_SECONDS} and ${Prefs.MAX_AUDIO_LATENCY_OFFSET_SECONDS}"
+                }
+                seconds.toString()
+            } else value
             val editor = preferences.edit()
             if (stored is Boolean) editor.putBoolean(key, stored) else editor.putString(key, stored as String)
             check(editor.commit()) { "failed to persist settings" }

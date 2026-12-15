@@ -31,6 +31,7 @@ import android.util.Log
 import java.io.File
 import java.io.IOException
 import java.net.Inet4Address
+import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -481,6 +482,7 @@ class ReceiverService : Service() {
           airplay_device_id = ${Prefs.deviceId(this)}; // the app has no MAC address to use
           ignore_volume_control = ${quote(if (Prefs.linkedVolume(preferences)) "yes" else "no")}; // linked: VolumeSync maps it onto STREAM_MUSIC
           volume_range_db = 40; // when Shairport sets the volume: its default 96 dB leaves half the slider near silent
+          audio_backend_latency_offset_in_seconds = ${String.format(Locale.US, "%.3f", Prefs.latencyOffsetSeconds(preferences))}; // negative advances TV output
           // The audio tap gets the audio this far ahead (the AAudio buffer), as long as it asks.
           audio_backend_buffer_desired_length_in_seconds = ${tap?.lead ?: AudioTapService.MIN_LEAD};
           // The tap gets Shairport's rate; an app that can't use 48 kHz asks for 44.1 kHz only.

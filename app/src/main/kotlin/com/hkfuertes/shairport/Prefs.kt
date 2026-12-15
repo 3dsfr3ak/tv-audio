@@ -28,6 +28,10 @@ object Prefs {
     const val PLAYBACK_MODE = "playback_mode"
     /** When false, AirPlay volume stays inside Shairport and leaves Android's music stream alone. */
     const val LINK_STREAM_VOLUME = "link_stream_volume"
+    /** Fixed output/path delay compensation in seconds; negative advances playback. */
+    const val AUDIO_BACKEND_LATENCY_OFFSET_IN_SECONDS = "audio_backend_latency_offset_in_seconds"
+    const val DEFAULT_AUDIO_BACKEND_LATENCY_OFFSET_IN_SECONDS = "0"
+    const val MAX_AUDIO_LATENCY_OFFSET_SECONDS = 1.0
     /** The sender's track as a media notification (NowPlaying.kt); no engine restart. */
     const val NOW_PLAYING = "now_playing"
     const val LYRICS_OFFSET = "lyrics_offset"
@@ -50,6 +54,7 @@ object Prefs {
         START_AT_BOOT to true,
         PLAYBACK_MODE to "stereo",
         LINK_STREAM_VOLUME to true,
+        AUDIO_BACKEND_LATENCY_OFFSET_IN_SECONDS to DEFAULT_AUDIO_BACKEND_LATENCY_OFFSET_IN_SECONDS,
         NOW_PLAYING to false,
         MOTION_ARTWORK to true,
         LRCLIB_ENABLED to true,
@@ -61,6 +66,16 @@ object Prefs {
 
     /** Volume on STREAM_MUSIC, not in the PCM; the audio tap's app gets it as the volume to play at. */
     fun linkedVolume(preferences: SharedPreferences): Boolean = preferences.getBoolean(LINK_STREAM_VOLUME, true)
+
+    /** Fixed output/path delay compensation in seconds, safe for Shairport's config. */
+    fun latencyOffsetSeconds(preferences: SharedPreferences): Double =
+        parseLatencyOffset(preferences.getString(AUDIO_BACKEND_LATENCY_OFFSET_IN_SECONDS, null)) ?: 0.0
+
+    /** Parses seconds ("-0.03", also "-0,03"); null if not a finite number within the allowed range. */
+    fun parseLatencyOffset(value: String?): Double? =
+        value?.trim()?.replace(',', '.')?.toDoubleOrNull()?.takeIf {
+            it.isFinite() && kotlin.math.abs(it) <= MAX_AUDIO_LATENCY_OFFSET_SECONDS
+        }
 
     /** Allowed values of list settings: anything else would break Shairport's configuration. */
     fun choices(context: Context): Map<String, List<String>> = mapOf(

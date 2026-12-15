@@ -14,10 +14,12 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.text.InputType
 import android.text.format.DateUtils
 import android.view.Gravity
 import android.view.TextureView
 import android.view.View
+import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -26,6 +28,7 @@ import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import java.io.File
+import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 
@@ -303,10 +306,40 @@ class MainActivity : Activity() {
         addSwitch(R.string.tv_classic_airplay, Prefs.CLASSIC_AIRPLAY) { true }
         addSwitch(R.string.tv_wake_on_connect, Prefs.WAKE_ON_CONNECT) { true }
         addSwitch(R.string.tv_wake_to_foreground, Prefs.WAKE_TO_FOREGROUND) { true }
+        val density = resources.displayMetrics.density
+        val latencyLabel = TextView(this).apply {
+            text = getString(R.string.tv_latency_offset)
+            textSize = 16f
+            setPadding(0, (16 * density).toInt(), 0, 0)
+        }
+        val latencyHint = TextView(this).apply {
+            text = getString(R.string.tv_latency_offset_hint)
+            alpha = 0.7f
+        }
+        val latency = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or
+                InputType.TYPE_NUMBER_FLAG_SIGNED
+            setText(String.format(Locale.US, "%.3f", Prefs.latencyOffsetSeconds(preferences)))
+            isFocusable = true
+            layoutParams = LinearLayout.LayoutParams((160 * density).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT)
+        }
+        options.addView(latencyLabel)
+        options.addView(latencyHint)
+        options.addView(latency)
         AlertDialog.Builder(this)
             .setTitle(R.string.tv_settings)
             .setView(options)
-            .setPositiveButton(android.R.string.ok, null)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val text = latency.text.toString().trim()
+                val seconds = if (text.isEmpty()) 0.0 else Prefs.parseLatencyOffset(text)
+                if (seconds == null) {
+                    Toast.makeText(this, R.string.tv_latency_offset_invalid, Toast.LENGTH_LONG).show()
+                } else {
+                    preferences.edit()
+                        .putString(Prefs.AUDIO_BACKEND_LATENCY_OFFSET_IN_SECONDS, seconds.toString())
+                        .apply()
+                }
+            }
             .show()
     }
 

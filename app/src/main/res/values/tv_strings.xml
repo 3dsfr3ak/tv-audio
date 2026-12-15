@@ -47,6 +47,9 @@
     <string name="tv_classic_airplay">AirPlay 1 (klassisch)</string>
     <string name="tv_wake_on_connect">Beim Verbinden einschalten</string>
     <string name="tv_wake_to_foreground">Beim Verbinden App öffnen</string>
+    <string name="tv_latency_offset">Audio-Versatz (Sekunden)</string>
+    <string name="tv_latency_offset_hint">Negativ gibt Audio früher aus, positiv später. 0 ist aus.</string>
+    <string name="tv_latency_offset_invalid">Bitte eine Zahl zwischen -1 und 1 Sekunden eingeben.</string>
     <string name="tv_video_target">Wähle „TV Audio Video“ am iPhone.</string>
     <string name="tv_video_component_missing">Die Komponente TV Audio Video muss installiert sein.</string>
 </resources>

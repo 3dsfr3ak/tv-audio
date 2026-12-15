@@ -2,6 +2,7 @@ package com.hkfuertes.shairport
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Build
 import android.preference.PreferenceManager
 import android.provider.Settings
 
@@ -18,6 +19,9 @@ object Prefs {
     /** Bring the receiver UI to the front as well when waking; off keeps the current screen. */
     const val WAKE_TO_FOREGROUND = "wake_to_foreground"
     const val DEFAULT_SERVER_NAME = "TV Audio"
+    /** Default advertised name: the TV's model, so multiple receivers are distinguishable. */
+    fun defaultServerName(model: String = Build.MODEL): String =
+        model.trim().takeIf(String::isNotEmpty) ?: DEFAULT_SERVER_NAME
     const val SERVER_NAME = "server_name"
     const val MODEL = "model"
     const val START_AT_BOOT = "start_at_boot"
@@ -41,11 +45,11 @@ object Prefs {
         VIDEO_ENABLED to false,
         WAKE_ON_CONNECT to true,
         WAKE_TO_FOREGROUND to true,
-        SERVER_NAME to DEFAULT_SERVER_NAME,
+        SERVER_NAME to defaultServerName(),
         MODEL to GENERIC_MODEL, // HomePod models can't be added to the Home app
         START_AT_BOOT to true,
         PLAYBACK_MODE to "stereo",
-        LINK_STREAM_VOLUME to false,
+        LINK_STREAM_VOLUME to true,
         NOW_PLAYING to false,
         MOTION_ARTWORK to true,
         LRCLIB_ENABLED to true,
@@ -56,7 +60,7 @@ object Prefs {
             !preferences.getBoolean(CLASSIC_AIRPLAY, false)
 
     /** Volume on STREAM_MUSIC, not in the PCM; the audio tap's app gets it as the volume to play at. */
-    fun linkedVolume(preferences: SharedPreferences): Boolean = preferences.getBoolean(LINK_STREAM_VOLUME, false)
+    fun linkedVolume(preferences: SharedPreferences): Boolean = preferences.getBoolean(LINK_STREAM_VOLUME, true)
 
     /** Allowed values of list settings: anything else would break Shairport's configuration. */
     fun choices(context: Context): Map<String, List<String>> = mapOf(

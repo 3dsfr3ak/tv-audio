@@ -179,7 +179,7 @@ class MainActivity : Activity() {
         if (isDestroyed) return
         val enabled = receiverEnabled()
         val name = preferences.getString(Prefs.SERVER_NAME, null)?.takeIf(String::isNotBlank)
-            ?: Prefs.DEFAULT_SERVER_NAME
+            ?: Prefs.defaultServerName()
         val source = EngineStatus.source
         val track = EngineStatus.track
         val streaming = enabled && (source != null || track.playbackActive)

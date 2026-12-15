@@ -4,7 +4,7 @@ AirPlay audio receiver for Android TV 8.1 and later. This fork builds a 32-bit A
 
 ## Setup
 
-Install the APK with ADB and open **TV Audio**. Choose the receiver from the AirPlay picker on the sender. New installations advertise **TV Audio**. Existing installations retain their saved receiver name so an upgrade preserves discovery and any relay configuration.
+Install the APK with ADB and open **TV Audio**. Choose the receiver from the AirPlay picker on the sender. New installations advertise the TV's model name by default; the advertised name remains configurable. Existing installations retain their saved receiver name so an upgrade preserves discovery and any relay configuration.
 
 TV Audio captures the sender's title, artist, and album information for the now-playing screen. Online lyrics and motion artwork are on by default; both can be switched off from their respective menus. Lyrics lookup uses LRCLIB. Motion artwork uses the Apple Music catalog. You can also import an LRC file from `Download` or `Download/TV Audio`.
 

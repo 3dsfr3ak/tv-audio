@@ -136,6 +136,7 @@ class ReceiverService : Service() {
         AudioTapService.addListener(tapListener)
         createNotificationChannel()
         acquireWifiLocks()
+        startWakeWatcher()
         volumeSync = VolumeSync(this) { index, max ->
             runCatching { engineControl?.send(Message.obtain(null, EngineService.MSG_LOCAL_VOLUME, index, max)) }
                 .onFailure { Log.w(TAG, "Could not forward local volume", it) }
@@ -174,6 +175,7 @@ class ReceiverService : Service() {
         AudioTapService.removeListener(tapListener)
         // Unbind now (a destroyed service can't later); the waiting goes to the worker.
         destroyed = true
+        wakeWatcher?.interrupt()
         engine?.let { runCatching { unbindService(it) } }
         engine = null
         val watcher = rootHelper
@@ -214,21 +216,29 @@ class ReceiverService : Service() {
      * up in /proc/net/tcp* well before that, so poll for it while the device sleeps. Kept off
      * the main thread and deliberately cheap: no regex, no splitting, 100 ms.
      */
-    private val wakeWatcher = Thread({
-        while (!destroyed) {
-            val asleep = getSystemService(PowerManager::class.java)?.isInteractive == false
-            if (asleep && Prefs.get(this).getBoolean(Prefs.WAKE_ON_CONNECT, true) && incomingConnection()) {
-                main.post { wakeForSession() }
+    private var wakeWatcher: Thread? = null
+
+    /** Started in onCreate, with this service's context attached: a field initializer runs too early. */
+    private fun startWakeWatcher() {
+        val app = applicationContext
+        wakeWatcher = Thread({
+            while (!destroyed) {
+                val asleep = runCatching {
+                    app.getSystemService(PowerManager::class.java)?.isInteractive == false
+                }.getOrDefault(false)
+                if (asleep && Prefs.get(app).getBoolean(Prefs.WAKE_ON_CONNECT, true) && incomingConnection()) {
+                    main.post { if (!destroyed) wakeForSession() }
+                }
+                try {
+                    Thread.sleep(if (asleep) 100 else 500)
+                } catch (interrupted: InterruptedException) {
+                    break
+                }
             }
-            try {
-                Thread.sleep(if (asleep) 100 else 500)
-            } catch (interrupted: InterruptedException) {
-                break
-            }
+        }, "wake-watcher").apply {
+            isDaemon = true
+            start()
         }
-    }, "wake-watcher").apply {
-        isDaemon = true
-        start()
     }
 
     /** True while an AirPlay client holds an established connection on the listening port. */

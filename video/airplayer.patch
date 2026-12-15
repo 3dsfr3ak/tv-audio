@@ -1,5 +1,5 @@
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 814e78e..9cb6dfb 100644
+index 814e78e..7f79d79 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -15,7 +15,7 @@ val localProps = Properties().apply {
@@ -11,7 +11,7 @@ index 814e78e..9cb6dfb 100644
  
      if (localProps.containsKey("storeFile")) {
          signingConfigs {
-@@ -29,14 +29,14 @@ android {
+@@ -29,19 +29,19 @@ android {
      }
  
      defaultConfig {
@@ -21,17 +21,23 @@ index 814e78e..9cb6dfb 100644
          targetSdk = 35
 -        versionCode = 8
 -        versionName = "0.0.8"
-+        versionCode = 9
-+        versionName = "0.0.9"
++        versionCode = 13
++        versionName = "0.1.3"
  
          ndk {
 -            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
-+            abiFilters += listOf("armeabi-v7a")
++            abiFilters += listOf("armeabi-v7a", "arm64-v8a")
          }
  
          externalNativeBuild {
+             cmake {
+-                arguments += "-DANDROID_STL=c++_shared"
++                arguments += "-DANDROID_STL=c++_static"
+             }
+         }
+     }
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index e1b3864..f2567bf 100644
+index e1b3864..4c72e6e 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
 @@ -6,7 +6,6 @@
@@ -54,7 +60,7 @@ index e1b3864..f2567bf 100644
      <uses-feature android:name="android.software.leanback" android:required="false" />
      <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
  
-@@ -34,15 +38,10 @@
+@@ -34,30 +38,22 @@
  
          <activity
              android:name=".MainActivity"
@@ -71,8 +77,11 @@ index e1b3864..f2567bf 100644
          </activity>
  
          <service
-@@ -51,13 +50,9 @@
-             android:exported="false" />
+             android:name=".service.AirPlayService"
+             android:foregroundServiceType="connectedDevice|mediaPlayback"
+-            android:exported="false" />
++            android:exported="true"
++            android:permission="local.tv.audio.video.permission.CONTROL" />
  
          <receiver
 -            android:name=".BootReceiver"
@@ -88,6 +97,32 @@ index e1b3864..f2567bf 100644
  
          <provider
              android:name="androidx.core.content.FileProvider"
+diff --git a/app/src/main/cpp/CMakeLists.txt b/app/src/main/cpp/CMakeLists.txt
+index 67e0388..04897d5 100644
+--- a/app/src/main/cpp/CMakeLists.txt
++++ b/app/src/main/cpp/CMakeLists.txt
+@@ -6,12 +6,15 @@ set(CMAKE_CXX_STANDARD 17)
+ 
+ set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=. -ffile-prefix-map=${ANDROID_NDK}=.")
+ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=. -ffile-prefix-map=${ANDROID_NDK}=.")
++# Android devices with 16 KB pages (Android 15+, and Apple hardware running Android) need ELF segments aligned to 16 KB.
++set(CMAKE_MODULE_LINKER_FLAGS "${CMAKE_MODULE_LINKER_FLAGS} -Wl,-z,max-page-size=16384")
+ 
+ set(UXPLAY_LIB third_party/UxPlay/lib)
+ 
+ # ---------- OpenSSL (built from source via openssl-cmake) ----------
+ set(BUILD_OPENSSL ON CACHE BOOL "" FORCE)
+ set(OPENSSL_BUILD_VERSION "3.4.4" CACHE STRING "" FORCE)
++set(OPENSSL_USE_STATIC_LIBS ON CACHE BOOL "" FORCE)
+ set(CROSS_ANDROID ON CACHE BOOL "" FORCE)
+ set(FORWARD_ANDROID_NDK_ROOT "${ANDROID_NDK}" CACHE STRING "" FORCE) # CI
+ 
+@@ -140,3 +143,5 @@ target_link_libraries(airplay_native
+     log
+     android
+ )
++
++target_link_options(airplay_native PRIVATE "-Wl,-z,max-page-size=16384")
 diff --git a/app/src/main/kotlin/io/github/seancheung/airplayer/Prefs.kt b/app/src/main/kotlin/io/github/seancheung/airplayer/Prefs.kt
 index 9b051f1..88e82a7 100644
 --- a/app/src/main/kotlin/io/github/seancheung/airplayer/Prefs.kt
@@ -118,15 +153,25 @@ index 9b051f1..88e82a7 100644
      // Max cast-video resolution: "1080" | "1440" | "2160" | "auto". 4K/auto lifts the H.264-only
 diff --git a/app/src/main/kotlin/io/github/seancheung/airplayer/TvAudioControlReceiver.kt b/app/src/main/kotlin/io/github/seancheung/airplayer/TvAudioControlReceiver.kt
 new file mode 100644
-index 0000000..52a6199
+index 0000000..7f3db4e
 --- /dev/null
 +++ b/app/src/main/kotlin/io/github/seancheung/airplayer/TvAudioControlReceiver.kt
-@@ -0,0 +1,33 @@
+@@ -0,0 +1,102 @@
 +package io.github.seancheung.airplayer
 +
 +import android.content.BroadcastReceiver
 +import android.content.Context
 +import android.content.Intent
++import android.graphics.Color
++import android.graphics.PixelFormat
++import android.os.Build
++import android.os.Handler
++import android.os.Looper
++import android.provider.Settings
++import android.view.Gravity
++import android.util.Log
++import android.view.View
++import android.view.WindowManager
 +import androidx.core.content.ContextCompat
 +import io.github.seancheung.airplayer.service.AirPlayService
 +
@@ -144,19 +189,78 @@ index 0000000..52a6199
 +        ) return
 +        val service = Intent(context, AirPlayService::class.java)
 +        if (enabled) {
-+            ContextCompat.startForegroundService(context, service.setAction(AirPlayService.ACTION_START_SERVER))
++            startServer(context, service.setAction(AirPlayService.ACTION_START_SERVER))
 +        } else {
 +            AirPlayService.runningInstance?.stopServer() ?: context.stopService(service)
++        }
++    }
++
++    /**
++     * Android 15+ does not allow a background receiver to start a foreground service unless the
++     * app has a visible overlay window (SYSTEM_ALERT_WINDOW) or another exemption. Show a tiny
++     * transparent overlay for the start call, then remove it.
++     */
++    private fun startServer(context: Context, service: Intent) {
++        fun start() {
++            try {
++                ContextCompat.startForegroundService(context, service)
++            } catch (error: RuntimeException) {
++                Log.w(TAG, "Could not start AirPlay service", error)
++            }
++        }
++        if (Build.VERSION.SDK_INT < 35 || !Settings.canDrawOverlays(context)) {
++            start()
++            return
++        }
++        val pending = goAsync()
++        val main = Handler(Looper.getMainLooper())
++        val view = View(context).apply { setBackgroundColor(Color.BLACK) }
++        val params = WindowManager.LayoutParams(
++            2, 2,
++            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
++            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
++                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
++                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
++            PixelFormat.TRANSLUCENT,
++        ).apply { gravity = Gravity.TOP or Gravity.START }
++        val windowManager = context.getSystemService(WindowManager::class.java)
++        fun begin() {
++            try {
++                start()
++            } finally {
++                runCatching { windowManager?.removeView(view) }
++                pending.finish()
++            }
++        }
++        try {
++            windowManager?.addView(view, params)
++            var waited = 0
++            fun startWhenVisible() {
++                if (view.windowVisibility != View.VISIBLE && waited < 20) {
++                    waited++
++                    main.postDelayed(::startWhenVisible, 50)
++                } else {
++                    // Give WindowManager a frame to report the surface as visible.
++                    main.postDelayed(::begin, 250)
++                }
++            }
++            view.postDelayed(::startWhenVisible, 50)
++        } catch (error: RuntimeException) {
++            Log.w(TAG, "Could not show overlay for service start", error)
++            runCatching { windowManager?.removeView(view) }
++            start()
++            pending.finish()
 +        }
 +    }
 +
 +    companion object {
 +        const val VIDEO_ALLOWED = "tv_audio_video_allowed"
 +        const val WAKE_ALLOWED = "tv_audio_wake_allowed"
++        private const val TAG = "TvAudioControl"
 +    }
 +}
 diff --git a/app/src/main/kotlin/io/github/seancheung/airplayer/service/AirPlayService.kt b/app/src/main/kotlin/io/github/seancheung/airplayer/service/AirPlayService.kt
-index 6ad81b5..d1e6cd2 100644
+index 6ad81b5..618c7e9 100644
 --- a/app/src/main/kotlin/io/github/seancheung/airplayer/service/AirPlayService.kt
 +++ b/app/src/main/kotlin/io/github/seancheung/airplayer/service/AirPlayService.kt
 @@ -1,7 +1,5 @@
@@ -183,20 +287,27 @@ index 6ad81b5..d1e6cd2 100644
      private var nsdManager: NsdServiceManager? = null
      private var wakeLock: PowerManager.WakeLock? = null
      private var foregroundStarted = false
-@@ -183,10 +181,11 @@ class AirPlayService : Service(), RaopCallbackHandler {
+@@ -183,10 +181,17 @@ class AirPlayService : Service(), RaopCallbackHandler {
      }
  
      override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
 +        runningInstance = this
          if (intent?.action == ACTION_START_SERVER) {
-             promoteToForeground()
+-            promoteToForeground()
              val prefs = getSharedPreferences(Prefs.NAME, Context.MODE_PRIVATE)
 -            val name = prefs.getString(Prefs.SERVER_NAME, Prefs.DEF_SERVER_NAME) ?: Prefs.DEF_SERVER_NAME
++            if (intent.hasExtra("tv_audio_enabled")) {
++                prefs.edit()
++                    .putBoolean(TvAudioControlReceiver.VIDEO_ALLOWED, intent.getBooleanExtra("tv_audio_enabled", false))
++                    .putBoolean(TvAudioControlReceiver.WAKE_ALLOWED, intent.getBooleanExtra("tv_audio_wake", true))
++                    .commit()
++            }
++            promoteToForeground()
 +            val name = prefs.getString(Prefs.SERVER_NAME, null)?.takeIf(String::isNotBlank) ?: Prefs.defaultServerName()
              startServer(name, ensureServiceStarted = false)
              if (_serverState.value != ServerState.RUNNING) stopSelf(startId)
          }
-@@ -199,9 +198,10 @@ class AirPlayService : Service(), RaopCallbackHandler {
+@@ -199,9 +204,10 @@ class AirPlayService : Service(), RaopCallbackHandler {
  
      private fun startServer(name: String, ensureServiceStarted: Boolean) {
          if (_serverState.value == ServerState.RUNNING) return
@@ -208,7 +319,7 @@ index 6ad81b5..d1e6cd2 100644
          val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
          wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "airplay:server").apply { acquire() }
  
-@@ -283,20 +283,6 @@ class AirPlayService : Service(), RaopCallbackHandler {
+@@ -283,20 +289,6 @@ class AirPlayService : Service(), RaopCallbackHandler {
          nsdManager?.registerRaop(raopName, port, raopTxt)
          nsdManager?.registerAirplay(resolvedName, port, airplayTxt)
  
@@ -229,7 +340,7 @@ index 6ad81b5..d1e6cd2 100644
          _serverState.value = ServerState.RUNNING
          if (ensureServiceStarted) {
              ContextCompat.startForegroundService(this, Intent(this, AirPlayService::class.java))
-@@ -341,7 +327,7 @@ class AirPlayService : Service(), RaopCallbackHandler {
+@@ -341,7 +333,7 @@ class AirPlayService : Service(), RaopCallbackHandler {
      fun restartServer() {
          if (_serverState.value != ServerState.RUNNING) return
          val prefs = getSharedPreferences(Prefs.NAME, Context.MODE_PRIVATE)
@@ -238,7 +349,7 @@ index 6ad81b5..d1e6cd2 100644
          _teardownSession()
          mediaSession?.isActive = false
          // startServer() bails out unless state is non-RUNNING; flip to STOPPED so it proceeds,
-@@ -353,8 +339,6 @@ class AirPlayService : Service(), RaopCallbackHandler {
+@@ -353,8 +345,6 @@ class AirPlayService : Service(), RaopCallbackHandler {
  
      /** Release native + nsd + renderers + per-session state. Does NOT touch service lifecycle. */
      private fun _teardownSession() {
@@ -247,7 +358,7 @@ index 6ad81b5..d1e6cd2 100644
          if (nativeHandle != 0L) {
              NativeBridge.nativeStop(nativeHandle)
              NativeBridge.nativeDestroy(nativeHandle)
-@@ -399,6 +383,7 @@ class AirPlayService : Service(), RaopCallbackHandler {
+@@ -399,6 +389,7 @@ class AirPlayService : Service(), RaopCallbackHandler {
      }
  
      override fun onDestroy() {
@@ -255,7 +366,7 @@ index 6ad81b5..d1e6cd2 100644
          stopServer()
          mediaReceiver?.let {
              try { unregisterReceiver(it) } catch (_: Exception) {}
-@@ -456,6 +441,9 @@ class AirPlayService : Service(), RaopCallbackHandler {
+@@ -456,6 +447,9 @@ class AirPlayService : Service(), RaopCallbackHandler {
          val firstConnection = _connectionCount.value == 0
          _connectionCount.value++
          log("Client connected (${_connectionCount.value})")
@@ -265,7 +376,7 @@ index 6ad81b5..d1e6cd2 100644
          if (!firstConnection) return
          // conn_init is only a tcp pre-auth signal. pin-required sessions must wait for
          // onDisplayPin, otherwise the server ui can move before the client pin is current
-@@ -464,6 +452,19 @@ class AirPlayService : Service(), RaopCallbackHandler {
+@@ -464,6 +458,19 @@ class AirPlayService : Service(), RaopCallbackHandler {
          launchMainActivity()
      }
  
@@ -285,7 +396,7 @@ index 6ad81b5..d1e6cd2 100644
      override fun onConnectionDestroy() {
          _connectionCount.value = (_connectionCount.value - 1).coerceAtLeast(0)
          if (_connectionCount.value == 0) {
-@@ -831,6 +832,9 @@ class AirPlayService : Service(), RaopCallbackHandler {
+@@ -831,6 +838,9 @@ class AirPlayService : Service(), RaopCallbackHandler {
      }
  
      companion object {

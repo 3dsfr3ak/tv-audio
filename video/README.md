@@ -9,6 +9,6 @@ The optional video component runs [AirPlayer](https://github.com/seancheung/airp
 
 The video endpoint uses TCP 7120. TV Audio continues to provide the separate audio endpoint. **AirPlay 1 (klassisch)** switches that audio endpoint to classic AirPlay and restarts the audio receiver. Both options start disabled.
 
-Run `./video/build.sh /path/to/debug.keystore /path/to/tv-audio-video.apk` on a Linux host with Podman. Use the same keystore as the TV Audio build. The control receiver requires the shared signing certificate.
+Run `./video/build.sh /path/to/debug.keystore /path/to/tv-audio-video.apk` on a Linux host with Podman. Use the same keystore as the TV Audio build. The control receiver and video service require the shared signing certificate. The build produces a universal ARM APK (ARMv7 and ARM64) with native libraries aligned for 16 KB page sizes. TV Audio starts the signature-protected video service directly from its running foreground service, which Android 15 and later allow. As a fallback, grant the overlay permission so the control receiver can show a short overlay before starting the service: `adb shell appops set local.tv.audio.video SYSTEM_ALERT_WINDOW allow`.
 
 An experiment with an Apple TV 4K profile, and why macOS still offers only mirroring, is written up in [ERWEITERTER-BILDSCHIRM.md](ERWEITERTER-BILDSCHIRM.md) (German).

@@ -40,6 +40,7 @@ get util-linux.tar.xz https://www.kernel.org/pub/linux/utils/util-linux/v2.40/ut
 EOF
 COPY native/build-deps.sh /usr/local/bin/
 RUN build-deps.sh armeabi-v7a
+RUN build-deps.sh arm64-v8a
 
 # Shairport Sync and NQPTP sources: pinned upstream commits plus our patches.
 FROM ndk AS engine-src
@@ -74,6 +75,7 @@ FROM deps AS engine
 COPY --from=engine-src /src /src
 COPY native/build-engine.sh /usr/local/bin/
 RUN build-engine.sh armeabi-v7a
+RUN build-engine.sh arm64-v8a
 
 FROM scratch AS jnilibs
 COPY --from=engine /out /

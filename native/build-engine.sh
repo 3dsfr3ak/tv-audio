@@ -12,7 +12,9 @@ esac
 prefix=/opt/deps/$1
 out=/out/$1
 mkdir -p "$out"
-export CC=$cc CXX=$cc++ AR=llvm-ar RANLIB=llvm-ranlib
+# Android 15+ devices may use 16 KB pages (e.g. Apple hardware running Android); align ELF segments.
+page_align='-Wl,-z,max-page-size=16384'
+export CC=$cc CXX=$cc++ AR=llvm-ar RANLIB=llvm-ranlib LDFLAGS="$page_align"
 # ponytail: Autoconf cannot run Bionic's malloc probes while cross-compiling.
 export ac_cv_func_malloc_0_nonnull=yes ac_cv_func_realloc_0_nonnull=yes
 
@@ -23,7 +25,7 @@ llvm-strip -o "$out/libnqptp.so" nqptp
 
 rm -rf /tmp/shairport-sync && cp -a /src/shairport-sync /tmp/shairport-sync && cd /tmp/shairport-sync
 # Static libgcrypt needs gpg-error; libc++ is linked statically (the APK ships no libc++_shared).
-ldflags="-L$prefix/lib -static-libstdc++ -Wl,--as-needed"
+ldflags="-L$prefix/lib -static-libstdc++ -Wl,--as-needed $page_align"
 PKG_CONFIG_LIBDIR=$prefix/lib/pkgconfig PKG_CONFIG_PATH=$prefix/lib/pkgconfig \
   CFLAGS='-O2 -fPIC' CPPFLAGS=-I$prefix/include LDFLAGS="$ldflags" LIBS='-lgpg-error -llog' \
   ./configure --build=x86_64-pc-linux-gnu --host="$host" \

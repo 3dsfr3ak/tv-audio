@@ -1,6 +1,6 @@
 # TV Audio
 
-AirPlay audio receiver for Android TV 8.1 and later. This fork builds a 32-bit ARM APK and has been developed on Android TV 9. It supports classic AirPlay, AirPlay 2 audio with a PTP timing relay, album artwork, optional animated covers, synchronized lyrics, and remote playback controls.
+AirPlay audio receiver for Android 8.1 and later, including Android TV and tablets. This fork builds a universal ARM APK (ARMv7 and ARM64) and has been developed on Android TV 9. It supports classic AirPlay, AirPlay 2 audio with a PTP timing relay, album artwork, optional animated covers, synchronized lyrics, and remote playback controls.
 
 ## Setup
 

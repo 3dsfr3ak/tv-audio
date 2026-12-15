@@ -4,7 +4,7 @@ The optional video component runs [AirPlayer](https://github.com/seancheung/airp
 
 1. Install the TV Audio Video APK and the TV Audio APK, signed with the same debug key.
 2. Open TV Audio and enable **Einstellungen → AirPlay-Video** from the gear icon.
-3. On the iPhone choose **TV Audio Video** from Screen Mirroring or the AirPlay picker in a compatible video app. Direct playback uses HLS where the sender and app support it. DRM-protected video is outside this receiver's capabilities.
+3. On the iPhone choose the video endpoint — by default the TV model name with **Video** appended (for example `MiTV-MSSP3 Video`) — from Screen Mirroring or the AirPlay picker in a compatible video app. The name is configurable as `server_name` in the video component's settings. Direct playback uses HLS where the sender and app support it. DRM-protected video is outside this receiver's capabilities.
 4. To stop accepting new video connections, turn the switch off. The receiver's power button also stops the video service.
 
 The video endpoint uses TCP 7120. TV Audio continues to provide the separate audio endpoint. **AirPlay 1 (klassisch)** switches that audio endpoint to classic AirPlay and restarts the audio receiver. Both options start disabled.

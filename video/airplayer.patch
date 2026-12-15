@@ -1,5 +1,5 @@
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 814e78e..f131578 100644
+index 814e78e..9cb6dfb 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -15,7 +15,7 @@ val localProps = Properties().apply {
@@ -19,8 +19,10 @@ index 814e78e..f131578 100644
 +        applicationId = "local.tv.audio.video"
          minSdk = 26
          targetSdk = 35
-         versionCode = 8
-         versionName = "0.0.8"
+-        versionCode = 8
+-        versionName = "0.0.8"
++        versionCode = 9
++        versionName = "0.0.9"
  
          ndk {
 -            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
@@ -87,10 +89,16 @@ index e1b3864..f2567bf 100644
          <provider
              android:name="androidx.core.content.FileProvider"
 diff --git a/app/src/main/kotlin/io/github/seancheung/airplayer/Prefs.kt b/app/src/main/kotlin/io/github/seancheung/airplayer/Prefs.kt
-index 9b051f1..ea8f6d9 100644
+index 9b051f1..88e82a7 100644
 --- a/app/src/main/kotlin/io/github/seancheung/airplayer/Prefs.kt
 +++ b/app/src/main/kotlin/io/github/seancheung/airplayer/Prefs.kt
-@@ -6,10 +6,10 @@ import android.media.MediaFormat
+@@ -1,15 +1,19 @@
+ package io.github.seancheung.airplayer
+ 
+ import android.media.MediaFormat
++import android.os.Build
+ 
+ /** Centralized preference keys and defaults. */
  object Prefs {
      const val NAME = "settings"
  
@@ -99,6 +107,9 @@ index 9b051f1..ea8f6d9 100644
 -    const val AUTO_START = "auto_start"; const val DEF_AUTO_START = true
 -    const val BOOT_AUTO_START = "boot_auto_start"; const val DEF_BOOT_AUTO_START = true
 +    const val SERVER_NAME = "server_name"; const val DEF_SERVER_NAME = "TV Audio Video"
++    /** Default advertised name: TV model plus " Video", since video is a separate endpoint. */
++    fun defaultServerName(model: String = Build.MODEL): String =
++        model.trim().takeIf(String::isNotEmpty)?.let { "$it Video" } ?: DEF_SERVER_NAME
 +    const val SERVER_PORT = "server_port"; const val DEF_SERVER_PORT = 7120
 +    const val AUTO_START = "auto_start"; const val DEF_AUTO_START = false
 +    const val BOOT_AUTO_START = "boot_auto_start"; const val DEF_BOOT_AUTO_START = false
@@ -145,7 +156,7 @@ index 0000000..52a6199
 +    }
 +}
 diff --git a/app/src/main/kotlin/io/github/seancheung/airplayer/service/AirPlayService.kt b/app/src/main/kotlin/io/github/seancheung/airplayer/service/AirPlayService.kt
-index 6ad81b5..516695b 100644
+index 6ad81b5..d1e6cd2 100644
 --- a/app/src/main/kotlin/io/github/seancheung/airplayer/service/AirPlayService.kt
 +++ b/app/src/main/kotlin/io/github/seancheung/airplayer/service/AirPlayService.kt
 @@ -1,7 +1,5 @@
@@ -172,7 +183,7 @@ index 6ad81b5..516695b 100644
      private var nsdManager: NsdServiceManager? = null
      private var wakeLock: PowerManager.WakeLock? = null
      private var foregroundStarted = false
-@@ -183,6 +181,7 @@ class AirPlayService : Service(), RaopCallbackHandler {
+@@ -183,10 +181,11 @@ class AirPlayService : Service(), RaopCallbackHandler {
      }
  
      override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -180,8 +191,17 @@ index 6ad81b5..516695b 100644
          if (intent?.action == ACTION_START_SERVER) {
              promoteToForeground()
              val prefs = getSharedPreferences(Prefs.NAME, Context.MODE_PRIVATE)
-@@ -202,6 +201,7 @@ class AirPlayService : Service(), RaopCallbackHandler {
-         val effectiveName = name.ifBlank { Prefs.DEF_SERVER_NAME }
+-            val name = prefs.getString(Prefs.SERVER_NAME, Prefs.DEF_SERVER_NAME) ?: Prefs.DEF_SERVER_NAME
++            val name = prefs.getString(Prefs.SERVER_NAME, null)?.takeIf(String::isNotBlank) ?: Prefs.defaultServerName()
+             startServer(name, ensureServiceStarted = false)
+             if (_serverState.value != ServerState.RUNNING) stopSelf(startId)
+         }
+@@ -199,9 +198,10 @@ class AirPlayService : Service(), RaopCallbackHandler {
+ 
+     private fun startServer(name: String, ensureServiceStarted: Boolean) {
+         if (_serverState.value == ServerState.RUNNING) return
+-        val effectiveName = name.ifBlank { Prefs.DEF_SERVER_NAME }
++        val effectiveName = name.ifBlank { Prefs.defaultServerName() }
  
          val prefs = getSharedPreferences(Prefs.NAME, Context.MODE_PRIVATE)
 +        if (!prefs.getBoolean(TvAudioControlReceiver.VIDEO_ALLOWED, false)) return
@@ -209,6 +229,15 @@ index 6ad81b5..516695b 100644
          _serverState.value = ServerState.RUNNING
          if (ensureServiceStarted) {
              ContextCompat.startForegroundService(this, Intent(this, AirPlayService::class.java))
+@@ -341,7 +327,7 @@ class AirPlayService : Service(), RaopCallbackHandler {
+     fun restartServer() {
+         if (_serverState.value != ServerState.RUNNING) return
+         val prefs = getSharedPreferences(Prefs.NAME, Context.MODE_PRIVATE)
+-        val name = prefs.getString(Prefs.SERVER_NAME, Prefs.DEF_SERVER_NAME) ?: Prefs.DEF_SERVER_NAME
++        val name = prefs.getString(Prefs.SERVER_NAME, null)?.takeIf(String::isNotBlank) ?: Prefs.defaultServerName()
+         _teardownSession()
+         mediaSession?.isActive = false
+         // startServer() bails out unless state is non-RUNNING; flip to STOPPED so it proceeds,
 @@ -353,8 +339,6 @@ class AirPlayService : Service(), RaopCallbackHandler {
  
      /** Release native + nsd + renderers + per-session state. Does NOT touch service lifecycle. */
@@ -266,6 +295,19 @@ index 6ad81b5..516695b 100644
          private const val TAG = "AirPlayService"
          private const val CHANNEL_ID = "airplay_service"
          private const val LAUNCH_CHANNEL_ID = "airplay_launch"
+diff --git a/app/src/main/kotlin/io/github/seancheung/airplayer/viewmodel/MainViewModel.kt b/app/src/main/kotlin/io/github/seancheung/airplayer/viewmodel/MainViewModel.kt
+index 70f203b..cee8568 100644
+--- a/app/src/main/kotlin/io/github/seancheung/airplayer/viewmodel/MainViewModel.kt
++++ b/app/src/main/kotlin/io/github/seancheung/airplayer/viewmodel/MainViewModel.kt
+@@ -68,7 +68,7 @@ class MainViewModel @Inject constructor(app: Application) : AndroidViewModel(app
+     private val _videoResolution = MutableStateFlow("")
+     val videoResolution: StateFlow<String> = _videoResolution.asStateFlow()
+ 
+-    private val _serverName = MutableStateFlow(prefs.getString(Prefs.SERVER_NAME, Prefs.DEF_SERVER_NAME)!!)
++    private val _serverName = MutableStateFlow(prefs.getString(Prefs.SERVER_NAME, null)?.takeIf(String::isNotBlank) ?: Prefs.defaultServerName())
+     val serverName: StateFlow<String> = _serverName.asStateFlow()
+ 
+     // settings
 diff --git a/app/src/main/res/values-zh-rCN/strings.xml b/app/src/main/res/values-zh-rCN/strings.xml
 index aa0808b..26ea2fb 100644
 --- a/app/src/main/res/values-zh-rCN/strings.xml

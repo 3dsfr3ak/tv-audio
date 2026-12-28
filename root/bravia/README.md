@@ -36,7 +36,13 @@ child that executes `/system/bin/sh -c '<iptables ...>'` as root in the
 (best-effort, depending on IPv6 NAT support) the matching `ip6tables` rules,
 writes both `iptables -S` / `ip6tables -S` listings to `/data/local/tmp/.brr`
 and the boot ID to `.brs`; the parent tail-calls the original constructor at
-`0x26c5`. `dumpstate` loads the library as root;
+`0x26c5`.
+
+> **BRAVIA ATV3 note:** the tested Android TV 9 kernel (4.9.125) is built with
+> `# CONFIG_IP6_NF_NAT is not set`. On this device the `ip6tables -t nat`
+> rules cannot be installed and the IPv6 attempt fails harmlessly; only the
+> IPv4 REDIRECT rules take effect. The kernel does not offer an IPv6
+> equivalent without a kernel/firmware change. `dumpstate` loads the library as root;
 `bugreportz` triggers it.
 
 ## Manual procedure (once per boot)

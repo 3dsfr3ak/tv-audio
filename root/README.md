@@ -19,7 +19,9 @@ change) and installs local iptables rules:
 
 Both families are installed idempotently (`-C || -A`); the MiTV trigger
 verifies IPv4 **and** IPv6 in its marker, while the Bravia stub applies the
-IPv6 rules best-effort (if the kernel supports IPv6 NAT).
+IPv6 rules best-effort. Note that the BRAVIA ATV3 kernel 4.9.125 is built
+without `CONFIG_IP6_NF_NAT`, so only IPv4 rules can take effect there; IPv6
+REDIRECT is active on the MiTV.
 
 The sender's PTP packets now arrive directly at the TV and are handed to NQPTP
 there. The relay on a gateway/Raspberry Pi (`../relay/`) is no longer needed;

@@ -15,7 +15,7 @@ TV Audio captures the sender's title, artist, and album information for the now-
 | Device | Audio output | Tuned value (seconds) |
 | --- | --- | --- |
 | Sony BRAVIA 4K GB ATV3 | HDMI ARC soundbar | -0.150 |
-| Xiaomi MiTV-MSSP3 | TV speakers (no soundbar) | -0.200 |
+| Xiaomi MiTV-MSSP3 | TV speakers (no soundbar) | -0.100 |
 | iPad (6th generation) | Bluetooth speaker | -0.250 |
 
 ## Optional video and classic AirPlay

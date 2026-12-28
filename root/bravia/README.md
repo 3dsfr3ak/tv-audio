@@ -32,9 +32,11 @@ The target is `/system/lib/libdumpstateutil.so` (36816 bytes, mode 0644):
 
 The stub (`tools/dumpstub2.S`, prebuilt bytes in `tools/stub2.hex`) forks a
 child that executes `/system/bin/sh -c '<iptables ...>'` as root in the
-`u:r:dumpstate:s0` context (adding the two REDIRECT rules and writing
-`/data/local/tmp/.brr` plus `.brs` with the boot ID); the parent tail-calls the
-original constructor at `0x26c5`. `dumpstate` loads the library as root;
+`u:r:dumpstate:s0` context. The script adds the two IPv4 REDIRECT rules and
+(best-effort, depending on IPv6 NAT support) the matching `ip6tables` rules,
+writes both `iptables -S` / `ip6tables -S` listings to `/data/local/tmp/.brr`
+and the boot ID to `.brs`; the parent tail-calls the original constructor at
+`0x26c5`. `dumpstate` loads the library as root;
 `bugreportz` triggers it.
 
 ## Manual procedure (once per boot)
@@ -70,8 +72,8 @@ adb ${TV:+-s "$TV"} shell 'chmod 755 /data/local/tmp/{mali_probe,pcwrite_r28,pin
    sleep 3
    adb shell 'cat /data/local/tmp/.brr; cat /data/local/tmp/.brs; cat /proc/sys/kernel/random/boot_id'
    ```
-   `.brr` contains the iptables listing with both REDIRECT rules, `.brs` the
-   boot ID. The local PTP redirect is now active; the Pi/gateway relay is no
+   `.brr` contains the iptables listings with both REDIRECT rules (IPv4, plus
+   IPv6 where supported), `.brs` the boot ID. The local PTP redirect is now active; the Pi/gateway relay is no
    longer needed.
 4. **Clean up without rebooting:** `tools/unroot.sh` restores `.init_array` and
    the original 372 bytes at `0x5b64` and stops `pinpage`. A reboot also clears

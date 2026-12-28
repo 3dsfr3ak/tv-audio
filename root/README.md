@@ -10,9 +10,15 @@ root for the current boot session only (RAM-only, no flashing, no firmware
 change) and installs local iptables rules:
 
 ```sh
-/system/bin/iptables -t nat -A PREROUTING -i wlan0 -p udp --dport 319 -j REDIRECT --to-ports 1319
-/system/bin/iptables -t nat -A PREROUTING -i wlan0 -p udp --dport 320 -j REDIRECT --to-ports 1320
+/system/bin/iptables  -t nat -A PREROUTING -i wlan0 -p udp --dport 319 -j REDIRECT --to-ports 1319
+/system/bin/iptables  -t nat -A PREROUTING -i wlan0 -p udp --dport 320 -j REDIRECT --to-ports 1320
+/system/bin/ip6tables -t nat -A PREROUTING -i wlan0 -p udp --dport 319 -j REDIRECT --to-ports 1319
+/system/bin/ip6tables -t nat -A PREROUTING -i wlan0 -p udp --dport 320 -j REDIRECT --to-ports 1320
 ```
+
+Both families are installed idempotently (`-C || -A`); the MiTV trigger
+verifies IPv4 **and** IPv6 in its marker, while the Bravia stub applies the
+IPv6 rules best-effort (if the kernel supports IPv6 NAT).
 
 The sender's PTP packets now arrive directly at the TV and are handed to NQPTP
 there. The relay on a gateway/Raspberry Pi (`../relay/`) is no longer needed;

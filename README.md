@@ -28,6 +28,22 @@ AirPlay 2 needs a synchronized PTP clock. This build can run NQPTP as the Androi
 
 For setups where the TV itself can be rooted for the current boot session (RAM-only, no firmware change), [`root/`](root/README.md) documents local `iptables` REDIRECT rules on the receiver for the Sony BRAVIA ATV3 and the Xiaomi MiTV-MSSP3, removing the need for a separate relay host.
 
+### NQPTP port
+
+Senders always send PTP to UDP 319 and 320, but Android normally keeps ports below 1024 from apps. **Zeitsynchronisation (PTP-Ports)** in the settings, or `nqptp_port_base` through adb, chooses where NQPTP listens:
+
+| Value | Ports | Use |
+| --- | --- | --- |
+| `auto` (default) | 319/320 if this device lets the app bind 319, else 1319/1320 | checked at every start |
+| `319` | 319/320 | `net.ipv4.ip_unprivileged_port_start` is 319 or lower |
+| `1319` | 1319/1320 | needs a redirect or relay from 319/320 |
+
+```sh
+adb shell am broadcast -n local.bravia.airplay/com.hkfuertes.shairport.SettingsReceiver -a local.bravia.airplay.CONFIGURE_SETTINGS --es key nqptp_port_base --es value auto
+```
+
+`GET_STATUS` reports the ports in use as `nqptp_ports`. No other app can use ports 319 and 320 while the receiver holds them.
+
 ## Build
 
 On a Linux host with Podman and the Android signing key you intend to use, run:

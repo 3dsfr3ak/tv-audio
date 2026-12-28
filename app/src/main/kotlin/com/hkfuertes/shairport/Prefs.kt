@@ -5,6 +5,11 @@ import android.content.SharedPreferences
 import android.os.Build
 import android.preference.PreferenceManager
 import android.provider.Settings
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
+import java.net.InetAddress
+import java.net.SocketException
 
 /** Setting keys and defaults, shared by the settings screen, the service and adb (SettingsReceiver). */
 @Suppress("DEPRECATION") // framework PreferenceManager, like the classic settings screen
@@ -32,6 +37,14 @@ object Prefs {
     const val AUDIO_BACKEND_LATENCY_OFFSET_IN_SECONDS = "audio_backend_latency_offset_in_seconds"
     const val DEFAULT_AUDIO_BACKEND_LATENCY_OFFSET_IN_SECONDS = "0"
     const val MAX_AUDIO_LATENCY_OFFSET_SECONDS = 1.0
+    /**
+     * NQPTP's two UDP ports: [NQPTP_PORTS_AUTO], "319" (319/320, where senders send) or "1319"
+     * (1319/1320, which needs a redirect from 319/320).
+     */
+    const val NQPTP_PORT_BASE = "nqptp_port_base"
+    const val NQPTP_PORTS_AUTO = "auto"
+    private const val PTP_PORT_BASE = 319
+    private const val REDIRECTED_PORT_BASE = 1319
     /** The sender's track as a media notification (NowPlaying.kt); no engine restart. */
     const val NOW_PLAYING = "now_playing"
     const val LYRICS_OFFSET = "lyrics_offset"
@@ -55,6 +68,7 @@ object Prefs {
         PLAYBACK_MODE to "stereo",
         LINK_STREAM_VOLUME to true,
         AUDIO_BACKEND_LATENCY_OFFSET_IN_SECONDS to DEFAULT_AUDIO_BACKEND_LATENCY_OFFSET_IN_SECONDS,
+        NQPTP_PORT_BASE to NQPTP_PORTS_AUTO,
         NOW_PLAYING to false,
         MOTION_ARTWORK to true,
         LRCLIB_ENABLED to true,
@@ -77,16 +91,53 @@ object Prefs {
             it.isFinite() && kotlin.math.abs(it) <= MAX_AUDIO_LATENCY_OFFSET_SECONDS
         }
 
+    /** First of the two ports NQPTP uses with these settings on this device. */
+    fun nqptpPortBase(preferences: SharedPreferences): Int =
+        nqptpPortBase(preferences.getString(NQPTP_PORT_BASE, null), ::mayBindPtpPort)
+
+    internal fun nqptpPortBase(setting: String?, mayBindPtpPort: () -> Boolean): Int = when (setting) {
+        PTP_PORT_BASE.toString() -> PTP_PORT_BASE
+        REDIRECTED_PORT_BASE.toString() -> REDIRECTED_PORT_BASE
+        else -> if (mayBindPtpPort()) PTP_PORT_BASE else REDIRECTED_PORT_BASE
+    }
+
+    /**
+     * Whether Android lets this app bind UDP 319 (net.ipv4.ip_unprivileged_port_start), found by
+     * trying. A port in use counts as allowed: the kernel checks the permission first, and the
+     * user may be our own NQPTP.
+     */
+    private fun mayBindPtpPort(): Boolean {
+        val socket = try {
+            Os.socket(OsConstants.AF_INET, OsConstants.SOCK_DGRAM, 0)
+        } catch (error: ErrnoException) {
+            return false
+        }
+        return try {
+            Os.bind(socket, InetAddress.getByAddress(ByteArray(4)), PTP_PORT_BASE)
+            true
+        } catch (error: ErrnoException) {
+            error.errno == OsConstants.EADDRINUSE
+        } catch (error: SocketException) {
+            false
+        } finally {
+            runCatching { Os.close(socket) }
+        }
+    }
+
+    fun nqptpPortsLabel(portBase: Int): String = "$portBase/${portBase + 1}"
+
     /** Allowed values of list settings: anything else would break Shairport's configuration. */
     fun choices(context: Context): Map<String, List<String>> = mapOf(
         MODEL to context.resources.getStringArray(R.array.model_values).toList(),
         PLAYBACK_MODE to context.resources.getStringArray(R.array.playback_mode_values).toList(),
+        NQPTP_PORT_BASE to context.resources.getStringArray(R.array.nqptp_port_values).toList(),
     )
 
     /** Human names of [choices], in the same order (what the settings screen shows). */
     fun labels(context: Context): Map<String, List<String>> = mapOf(
         MODEL to context.resources.getStringArray(R.array.model_entries).toList(),
         PLAYBACK_MODE to context.resources.getStringArray(R.array.playback_mode_entries).toList(),
+        NQPTP_PORT_BASE to context.resources.getStringArray(R.array.nqptp_port_entries).toList(),
     )
 
     /** The app's preferences, with defaults stored for unset keys so every reader agrees. */

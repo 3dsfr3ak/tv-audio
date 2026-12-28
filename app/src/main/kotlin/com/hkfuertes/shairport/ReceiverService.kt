@@ -417,17 +417,19 @@ class ReceiverService : Service() {
 
     /** Starts the NQPTP helper for AirPlay 2 timing (through su when there is one) and Wi-Fi protection. */
     private fun startRoot(airplay2: Boolean, shm: File) {
+        val portBase = Prefs.nqptpPortBase(Prefs.get(this))
         val script = rootScript(
             "${applicationInfo.nativeLibraryDir}/libnqptp.so",
             shm.absolutePath,
             airplay2,
+            portBase,
         )
         val process = try {
             ProcessBuilder("su", "-c", script).redirectErrorStream(true).start()
         } catch (error: IOException) {
-            // No root: NQPTP runs as this app's own user on the unprivileged ports 1319/1320
-            // (native/patches/nqptp), fed by the PTP relay that moves 319/320 here.
-            Log.i(TAG, "No su; starting NQPTP unprivileged on the relay ports", error)
+            // No root: NQPTP runs as this app's own user (native/patches/nqptp). The default
+            // ports 1319/1320 are fed by a redirect or relay that moves 319/320 there.
+            Log.i(TAG, "No su; starting NQPTP unprivileged on UDP ${Prefs.nqptpPortsLabel(portBase)}", error)
             try {
                 ProcessBuilder("/system/bin/sh", "-c", script).redirectErrorStream(true).start()
             } catch (childError: IOException) {
@@ -444,7 +446,10 @@ class ReceiverService : Service() {
                 process.inputStream.bufferedReader().forEachLine { line ->
                     if (rootHelper !== process) return@forEachLine // an old watcher's cleanup
                     when (line) {
-                        "$NQPTP_MARKER up" -> EngineStatus.nqptpRunning(true)
+                        "$NQPTP_MARKER up" -> {
+                            EngineStatus.nqptpRunning(true, portBase)
+                            Log.i(TAG, "NQPTP listens on UDP ${Prefs.nqptpPortsLabel(portBase)}")
+                        }
                         "$NQPTP_MARKER down" -> EngineStatus.nqptpRunning(false)
                         "$WIFI_MARKER up" -> Log.i(TAG, "Root Wi-Fi protection enabled")
                         "$WIFI_MARKER down" -> Log.i(TAG, "Root Wi-Fi protection unavailable on this device")
@@ -482,6 +487,7 @@ class ReceiverService : Service() {
     private fun config(preferences: SharedPreferences, name: String, airplay2: Boolean): String {
         val tap = AudioTapService.tap
         return """
+        // NQPTP listens on UDP ${Prefs.nqptpPortBase(preferences)} and the next port; here so that a change restarts both.
         general = {
           name = ${quote(name)};
           port = ${if (airplay2) AIRPLAY_2_PORT else CLASSIC_RAOP_PORT};

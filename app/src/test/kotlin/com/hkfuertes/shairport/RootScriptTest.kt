@@ -22,10 +22,10 @@ class RootScriptTest {
         executable("pidof", "exit 1") // never signal another test or a real daemon
         // Emulate Android mksh's close-on-exec private FDs (caught on the real POCO).
         executable("flock", "exec 4<&- 9>&-; exec /usr/bin/flock \"${'$'}@\"")
-        val nqptp = executable("libnqptp.so", "echo ready > \"${'$'}NQPTP_SHM_DIRECTORY/nqptp\"; exec sleep 60")
+        val nqptp = executable("libnqptp.so", "echo \"${'$'}NQPTP_PORT_BASE\" > \"${'$'}NQPTP_SHM_DIRECTORY/nqptp\"; exec sleep 60")
         val processes = mutableListOf<Process>()
         fun start(airplay2: Boolean): Process = ProcessBuilder(
-            "sh", "-c", rootScript(nqptp.path, directory.path, airplay2),
+            "sh", "-c", rootScript(nqptp.path, directory.path, airplay2, 319),
         ).redirectErrorStream(true).apply {
             environment()["PATH"] = bin.path + ":" + environment()["PATH"]
             environment()["TEST_DIRECTORY"] = directory.path
@@ -57,6 +57,7 @@ class RootScriptTest {
             val ptp = start(true)
             val markers = ready(ptp)
             assertTrue(markers.contains("$NQPTP_MARKER up"))
+            assertEquals("319", directory.resolve("nqptp").readText().trim())
             assertTrue(markers.contains("$WIFI_MARKER up"))
             stop(ptp)
             assertEquals(listOf("force-low-latency-mode enabled", "force-low-latency-mode disabled"), calls.readLines())

@@ -5,7 +5,7 @@ internal const val NQPTP_MARKER = "@nqptp"
 internal const val WIFI_MARKER = "@wifi"
 
 /** Root protects Wi-Fi for either AirPlay mode; only AirPlay 2 also starts NQPTP. */
-internal fun rootScript(binary: String, directory: String, airplay2: Boolean): String {
+internal fun rootScript(binary: String, directory: String, airplay2: Boolean, portBase: Int): String {
     fun quote(value: String) = "'${value.replace("'", "'\\''")}'"
     val shm = quote(directory)
     return """
@@ -39,6 +39,7 @@ internal fun rootScript(binary: String, directory: String, airplay2: Boolean): S
         old=${'$'}(pidof libnqptp.so)
         if [ -n "${'$'}old" ]; then kill ${'$'}old; sleep 0.5; kill -9 ${'$'}old; fi 2>/dev/null
         export NQPTP_SHM_DIRECTORY=$shm
+        export NQPTP_PORT_BASE=$portBase
         rm -f $shm/nqptp
         ${quote(binary)} 0</dev/null 4<&- &
         nqptp=${'$'}!

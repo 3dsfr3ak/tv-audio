@@ -60,6 +60,7 @@ class SettingsReceiver : BroadcastReceiver() {
             "artist" to track.artist,
             "album" to track.album,
             "address" to EngineStatus.address,
+            "nqptp_ports" to EngineStatus.nqptpPortBase?.let(Prefs::nqptpPortsLabel),
             "mode" to if (!EngineStatus.advertising) null else if (EngineStatus.airplay2) "airplay2" else "classic",
         ).forEach { (key, value) -> if (value != null) query.appendQueryParameter(key, value) }
         Prefs.defaults(context).forEach { (key, default) ->

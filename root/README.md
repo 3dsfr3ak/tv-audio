@@ -1,7 +1,8 @@
 # AirPlay 2 without a host relay: local PTP redirect on the TV
 
 TV Audio / Shairport Sync implements AirPlay 2 together with NQPTP, and NQPTP
-listens on the unprivileged UDP ports **1319/1320** in this build. An AirPlay 2
+listens on the unprivileged UDP ports **1319/1320** on these TVs, which keep
+ports below 1024 from apps. An AirPlay 2
 sender, however, sends its PTP packets unicast to the receiver on **319/320**.
 Without a relay they never reach NQPTP.
 

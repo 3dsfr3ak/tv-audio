@@ -15,6 +15,9 @@ The Dockerfile's `engine-src` stage applies each directory's patches, in file-na
 - `0011` (only applied with `DIAGNOSTIC_LOGS=1`, off by default): volume diagnostics at normal log verbosity: incoming RTSP volume requests, reported volume replies, and player volume applications, correlated by connection ID. No headers, credentials or message bodies are logged.
 
 - `0012`: adapt the Android mDNS backend to Shairport Sync 5.8.2's service registry. Each record supplies its own name, port and TXT attributes. Removing one service replays surviving records after Android's existing unregister-all call.
+- `0016`: sessions could hang for good when the sender regroups its speakers, blocking every later session and the exit: joins without holding the session locks, and repeats the cancellation shim's wake-up until the thread accepts it.
+- `0017`: silence after the sender regroups its speakers: a new anchor waits for its own clock instead of being converted with an unrelated offset. Logs the clock state once if a playing stream stays silent for 10 seconds.
+- `0018`: keeps the local time of an anchor when the master clock changes instead of trusting NQPTP's clock change offset, and logs each move.
 
 Host regression check (no device required), after exporting patched sources with `make src`:
 
@@ -26,5 +29,6 @@ python3 tests/mdns/check.py build/src/shairport-sync
 
 - `0001`–`0002`: Bionic library discovery and shared-memory compatibility, including `NQPTP_SHM_DIRECTORY` for Android app storage.
 - `0003`: the default shared-memory interface is created at start, as up to 1.2.8: 1.2.9 waits for Shairport's first message, and the app's root script waits for the file.
+- `0006`: with a second speaker of the group sending timing too, only one source writes the master clock, preferably the one the sender named; a clock whose time jumps by more than a second starts afresh.
 
 Never copy code from `echo-airplay2`: its licence forbids commercial use.

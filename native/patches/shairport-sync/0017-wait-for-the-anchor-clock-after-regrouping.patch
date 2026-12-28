@@ -1,0 +1,132 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: 3dsfr3ak <2717524+3dsfr3ak@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 00:20:00 +0100
+Subject: [PATCH] wait for an anchor's own clock when the sender regroups
+
+An anchor naming a clock other than the master clock was always converted with
+the offset of the last clock change. When the sender regroups its speakers, the
+new anchor can arrive before NQPTP has seen the new clock: the conversion then
+put a buffered stream at a wrong time for good, playing silence. Convert only
+an anchor of the previous master clock and wait up to 5 seconds otherwise.
+
+Also log the clock state once when a playing stream is silent for 10 seconds.
+
+Upstream: not submitted (not Android-specific)
+---
+diff --git a/ap2_buffered_audio_processor.c b/ap2_buffered_audio_processor.c
+index 40114c2..0588e82 100644
+--- a/ap2_buffered_audio_processor.c
++++ b/ap2_buffered_audio_processor.c
+@@ -208,6 +208,8 @@ void *rtp_buffered_audio_processor(void *arg) {
+   int play_enabled = 0;
+ 
+   int very_early_packets_signalled = 0;
++  uint64_t last_time_in_time = 0; // when a block was last due within the usual lead time
++  int silence_reported = 0;
+   // double requested_lead_time = 0.0; // normal lead time minimum -- maybe  it should be about 0.1
+ 
+   // wait until our timing information is valid
+@@ -569,6 +571,24 @@ void *rtp_buffered_audio_processor(void *arg) {
+ 
+         int have_valid_time = (frame_to_local_time(timestamp, &buffer_should_be_time, conn) == 0);
+ 
++        // Say why, once, if there are blocks to play but none has been in time for ten seconds.
++        uint64_t silence_check_time = get_absolute_time_in_ns();
++        int64_t silence_check_lead =
++            have_valid_time != 0 ? (int64_t)(buffer_should_be_time - silence_check_time) : 0;
++        if ((play_enabled == 0) || (last_time_in_time == 0) ||
++            ((have_valid_time != 0) && (silence_check_lead >= 0) &&
++             (silence_check_lead * 1E-9 < config.audio_decoded_buffer_desired_length + 0.1))) {
++          last_time_in_time = silence_check_time;
++          silence_reported = 0;
++        } else if ((silence_reported == 0) &&
++                   (silence_check_time - last_time_in_time > 10000000000)) {
++          silence_reported = 1;
++          inform("Connection %d: no audio for 10 seconds although playing. Clock status %d, block "
++                 "due in %.3f seconds, anchor clock %" PRIx64 ", master clock %" PRIx64 ".",
++                 conn->connection_number, (int)conn->clock_status, silence_check_lead * 1E-9,
++                 conn->anchor_clock, conn->master_clock_seen);
++        }
++
+         // A slight problem here is that counting the number of buffers may not be sufficient,
+         // because the actual device may be
+         // taking data in large quantities at a single time.
+diff --git a/player.h b/player.h
+index 9b2f58b..909b06e 100644
+--- a/player.h
++++ b/player.h
+@@ -439,6 +439,11 @@ typedef struct {
+ 
+   // these can be modified if the master clock changes over time
+   uint64_t anchor_clock;
++  int anchor_clock_confirmed;         // the master clock has been the anchor's own clock
++  uint64_t anchor_clock_wait_start;   // when an anchor for a clock not yet seen began to wait
++  uint64_t master_clock_seen;         // the last master clock
++  uint64_t previous_master_clock;     // and the one before it
++  uint64_t master_clock_change_time;  // when that change was seen
+   uint64_t anchor_time; // this is the time according to the clock
+   uint32_t anchor_rtptime;
+ 
+diff --git a/rtp.c b/rtp.c
+index b1d8e32..c6a2558 100644
+--- a/rtp.c
++++ b/rtp.c
+@@ -1421,6 +1421,8 @@ void set_ptp_anchor_info(rtsp_conn_info *conn, uint64_t clock_id, uint32_t rtpti
+   conn->anchor_rtptime = rtptime;
+   conn->anchor_time = networktime;
+   conn->anchor_clock = clock_id;
++  conn->anchor_clock_confirmed = 0;
++  conn->anchor_clock_wait_start = 0;
+ 
+   // Place the new anchor on the existing 64-bit timeline if there is one, so that the timeline
+   // stays continuous across a re-anchor. Otherwise this anchor starts a new timeline.
+@@ -1484,7 +1486,37 @@ static int get_ptp_anchor_local_time_info_extended(rtsp_conn_info *conn,
+     if (response == clock_ok) {
+       uint64_t time_now = get_absolute_time_in_ns();
+       int64_t time_since_start_of_mastership = time_now - start_of_mastership;
+-      if (time_since_start_of_mastership >= 400000000L) {
++      if (actual_clock_id != conn->master_clock_seen) {
++        conn->previous_master_clock = conn->master_clock_seen;
++        conn->master_clock_seen = actual_clock_id;
++        conn->master_clock_change_time = time_now;
++      }
++      // The anchor can be converted to another master clock only if it belongs to the clock that
++      // was master just before. When the sender regroups its speakers, its new anchor can come
++      // before NQPTP has seen the new clock: converting that one would put the audio at a wrong
++      // time for good, because a buffered stream is anchored only once. Wait for the clock.
++      int anchor_must_wait = 0;
++      if (actual_clock_id == conn->anchor_clock) {
++        conn->anchor_clock_confirmed = 1;
++        conn->anchor_clock_wait_start = 0;
++      } else if ((conn->anchor_clock_confirmed == 0) &&
++                 ((conn->anchor_clock != conn->previous_master_clock) ||
++                  (time_now - conn->master_clock_change_time > 2000000000))) {
++        if (conn->anchor_clock_wait_start == 0) {
++          conn->anchor_clock_wait_start = time_now;
++          inform("Connection %d: the anchor's clock %" PRIx64
++                 " is not the master clock %" PRIx64 " yet. Waiting for it.",
++                 conn->connection_number, conn->anchor_clock, actual_clock_id);
++        }
++        if (time_now - conn->anchor_clock_wait_start < 5000000000)
++          anchor_must_wait = 1;
++        else
++          inform("Connection %d: clock %" PRIx64 " did not become master. Using %" PRIx64 ".",
++                 conn->connection_number, conn->anchor_clock, actual_clock_id);
++      }
++      if (anchor_must_wait != 0) {
++        response = clock_not_valid;
++      } else if (time_since_start_of_mastership >= 400000000L) {
+         int64_t time_since_sample = time_now - actual_time_of_sample;
+         if (time_since_sample > 300000000000L) {
+           if (long_time_notifcation_done == 0) {
+@@ -1502,7 +1534,9 @@ static int get_ptp_anchor_local_time_info_extended(rtsp_conn_info *conn,
+           debug(1, "clock change from: %" PRIx64 " to: %" PRIx64 ".",
+                 conn->anchor_clock, actual_clock_id);
+           conn->anchor_time = conn->anchor_time - clock_change_offset;
+-          conn->anchor_clock = actual_clock_id;        
++          conn->anchor_clock = actual_clock_id;
++          conn->anchor_clock_confirmed = 1;
++          conn->anchor_clock_wait_start = 0;
+         }
+         
+         conn->last_anchor_rtptime = conn->anchor_rtptime;

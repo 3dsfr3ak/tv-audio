@@ -1,0 +1,5 @@
+assets/adbkey
+*.jks
+*.keystore
+*.apk
+build/

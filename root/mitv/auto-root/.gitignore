@@ -1,0 +1,6 @@
+assets/reclaim64
+assets/trigger32
+*.jks
+*.keystore
+*.apk
+build/

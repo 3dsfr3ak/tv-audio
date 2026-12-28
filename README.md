@@ -26,6 +26,8 @@ Open the gear icon for **AirPlay-Video** and **AirPlay 1 (klassisch)**. Both sta
 
 AirPlay 2 needs a synchronized PTP clock. This build can run NQPTP as the Android app user on unprivileged ports. See the [PTP relay configuration](relay/README.md) for both deployment models: a routed gateway that only translates the destination port, and an automatic one for a flat network that takes the receiver's address over with ARP spoofing. Once AirPlay 2 playback works on the TV, select the TV and another AirPlay 2 speaker together on the sender.
 
+For setups where the TV itself can be rooted for the current boot session (RAM-only, no firmware change), [`root/`](root/README.md) documents local `iptables` REDIRECT rules on the receiver for the Sony BRAVIA ATV3 and the Xiaomi MiTV-MSSP3, removing the need for a separate relay host.
+
 ## Build
 
 On a Linux host with Podman and the Android signing key you intend to use, run:

@@ -418,20 +418,28 @@ class ReceiverService : Service() {
     /** Starts the NQPTP helper for AirPlay 2 timing (through su when there is one) and Wi-Fi protection. */
     private fun startRoot(airplay2: Boolean, shm: File) {
         val portBase = Prefs.nqptpPortBase(Prefs.get(this))
-        val script = rootScript(
-            "${applicationInfo.nativeLibraryDir}/libnqptp.so",
-            shm.absolutePath,
-            airplay2,
-            portBase,
-        )
-        val process = try {
-            ProcessBuilder("su", "-c", script).redirectErrorStream(true).start()
+        fun helper(shell: String, root: Boolean): Process {
+            val script = rootScript(
+                "${applicationInfo.nativeLibraryDir}/libnqptp.so",
+                shm.absolutePath,
+                airplay2,
+                portBase,
+                root,
+            )
+            return ProcessBuilder(shell, "-c", script).redirectErrorStream(true).start()
+        }
+        val privileged = if (noSu) null else try {
+            helper("su", root = true)
         } catch (error: IOException) {
-            // No root: NQPTP runs as this app's own user (native/patches/nqptp). The default
-            // ports 1319/1320 are fed by a redirect or relay that moves 319/320 there.
-            Log.i(TAG, "No su; starting NQPTP unprivileged on UDP ${Prefs.nqptpPortsLabel(portBase)}", error)
+            noSu = true
+            Log.i(TAG, "No su on this device; no root features until the app restarts (${error.message})")
+            null
+        }
+        // No root: NQPTP runs as this app's own user (native/patches/nqptp). The default
+        // ports 1319/1320 are fed by a redirect or relay that moves 319/320 there.
+        val process = privileged ?: run {
             try {
-                ProcessBuilder("/system/bin/sh", "-c", script).redirectErrorStream(true).start()
+                helper("/system/bin/sh", root = false)
             } catch (childError: IOException) {
                 Log.w(TAG, "No shell; starting classic AirPlay", childError)
                 Prefs.disableRootFeatures(Prefs.get(this))
@@ -624,6 +632,9 @@ class ReceiverService : Service() {
         /** Covers Magisk's grant prompt (10 s by default). */
         private const val ROOT_START_TIMEOUT_S = 15L
         private const val ROOT_STOP_TIMEOUT_S = 3L
+
+        /** There is no su to run (not: root refused); remembered until the app's process ends. */
+        @Volatile private var noSu = false
 
         /** One worker for every instance: a new service's start waits for the old one's stop. */
         private val worker = Executors.newSingleThreadExecutor()

@@ -1,0 +1,100 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: 3dsfr3ak <2717524+3dsfr3ak@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 00:30:00 +0100
+Subject: [PATCH] keep an anchor's local time across a clock change
+
+Moving an anchor to a new master clock relied on NQPTP's clock change offset,
+which can be missing or early. The anchor's local time must not change, so use
+that, and adjust it if the new clock's offset jumps afterwards. Log each move.
+---
+diff --git a/player.h b/player.h
+index 909b06e..9c712fe 100644
+--- a/player.h
++++ b/player.h
+@@ -444,6 +444,11 @@ typedef struct {
+   uint64_t master_clock_seen;         // the last master clock
+   uint64_t previous_master_clock;     // and the one before it
+   uint64_t master_clock_change_time;  // when that change was seen
++  uint64_t master_offset_seen;        // the last offset of the last master clock
++  uint64_t previous_master_offset;    // and that of the one before it
++  int anchor_has_local_time;          // last_anchor_local_time belongs to the current anchor
++  uint64_t anchor_offset_used;        // the offset it was calculated with
++  int anchor_converted;               // the anchor was moved to a clock it did not name
+   uint64_t anchor_time; // this is the time according to the clock
+   uint32_t anchor_rtptime;
+ 
+diff --git a/rtp.c b/rtp.c
+index c6a2558..571dd30 100644
+--- a/rtp.c
++++ b/rtp.c
+@@ -1422,6 +1422,8 @@ void set_ptp_anchor_info(rtsp_conn_info *conn, uint64_t clock_id, uint32_t rtpti
+   conn->anchor_time = networktime;
+   conn->anchor_clock = clock_id;
+   conn->anchor_clock_confirmed = 0;
++  conn->anchor_has_local_time = 0;
++  conn->anchor_converted = 0;
+   conn->anchor_clock_wait_start = 0;
+ 
+   // Place the new anchor on the existing 64-bit timeline if there is one, so that the timeline
+@@ -1488,9 +1490,11 @@ static int get_ptp_anchor_local_time_info_extended(rtsp_conn_info *conn,
+       int64_t time_since_start_of_mastership = time_now - start_of_mastership;
+       if (actual_clock_id != conn->master_clock_seen) {
+         conn->previous_master_clock = conn->master_clock_seen;
++        conn->previous_master_offset = conn->master_offset_seen;
+         conn->master_clock_seen = actual_clock_id;
+         conn->master_clock_change_time = time_now;
+       }
++      conn->master_offset_seen = actual_offset;
+       // The anchor can be converted to another master clock only if it belongs to the clock that
+       // was master just before. When the sender regroups its speakers, its new anchor can come
+       // before NQPTP has seen the new clock: converting that one would put the audio at a wrong
+@@ -1530,18 +1534,45 @@ static int get_ptp_anchor_local_time_info_extended(rtsp_conn_info *conn,
+           long_time_notifcation_done = 0;
+         }
+         
++        // compared with the last one used, so that a change while waiting is not missed
++        int64_t master_offset_jump = actual_offset - conn->anchor_offset_used;
+         if (actual_clock_id != conn->anchor_clock) {
+-          debug(1, "clock change from: %" PRIx64 " to: %" PRIx64 ".",
+-                conn->anchor_clock, actual_clock_id);
+-          conn->anchor_time = conn->anchor_time - clock_change_offset;
++          // What must not change is the local time of the anchor. Use it, or else the offset last
++          // seen of the anchor's clock. NQPTP's own figure is only a fallback.
++          uint64_t old_anchor_time = conn->anchor_time;
++          const char *basis = "NQPTP";
++          if (conn->anchor_has_local_time != 0) {
++            conn->anchor_time = conn->last_anchor_local_time + actual_offset;
++            basis = "local time";
++          } else if ((conn->previous_master_clock != 0) &&
++                     (conn->anchor_clock == conn->previous_master_clock)) {
++            conn->anchor_time = conn->anchor_time - conn->previous_master_offset + actual_offset;
++            basis = "last offset";
++          } else {
++            conn->anchor_time = conn->anchor_time - clock_change_offset;
++          }
++          conn->anchor_converted = 1;
++          inform("Connection %d: anchor moved from clock %" PRIx64 " to %" PRIx64
++                 " by %.3f seconds (%s; NQPTP says %.3f).",
++                 conn->connection_number, conn->anchor_clock, actual_clock_id,
++                 (int64_t)(conn->anchor_time - old_anchor_time) * 1E-9, basis,
++                 clock_change_offset * -1E-9);
+           conn->anchor_clock = actual_clock_id;
+           conn->anchor_clock_confirmed = 1;
+           conn->anchor_clock_wait_start = 0;
++        } else if ((conn->anchor_converted != 0) && (conn->anchor_has_local_time != 0) &&
++                   ((master_offset_jump > 1000000000) || (master_offset_jump < -1000000000))) {
++          // the new clock's offset was not right yet when the anchor was moved to it
++          conn->anchor_time = conn->last_anchor_local_time + actual_offset;
++          inform("Connection %d: clock %" PRIx64 " jumped by %.3f seconds. Anchor adjusted.",
++                 conn->connection_number, actual_clock_id, master_offset_jump * 1E-9);
+         }
+-        
++
+         conn->last_anchor_rtptime = conn->anchor_rtptime;
+         conn->last_anchor_rtptime_extended = conn->anchor_rtptime_extended;
+         conn->last_anchor_local_time = conn->anchor_time - actual_offset;
++        conn->anchor_has_local_time = 1;
++        conn->anchor_offset_used = actual_offset;
+         if (conn->rtp_timestamp_extension_reference_is_valid == 0)
+           response = clock_no_anchor_info; // no 64-bit timeline for this anchor yet
+         conn->last_anchor_validity_start_time = start_of_mastership;

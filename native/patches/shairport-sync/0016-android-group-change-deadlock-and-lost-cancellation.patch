@@ -1,0 +1,276 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: 3dsfr3ak <2717524+3dsfr3ak@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 23:59:00 +0100
+Subject: [PATCH] fix sessions that never end when the sender regroups
+
+get_play_lock() held principal_conn_lock, and terminate_conn() conns_lock,
+while joining the previous connection's thread. If that connection was ending
+by itself, it waited for the same locks: neither went on, no later session
+could start and Shairport could not exit. Join without holding them.
+
+The Bionic cancellation shim sent one wake-up, which was lost if it came just
+before a blocking call. Repeat it until the thread accepts the request, honour
+pthread_setcancelstate(), and let cleanup handlers run to their end.
+
+Upstream: not submitted (the lock order also affects other platforms)
+---
+diff --git a/common.c b/common.c
+index 7a0a237..af43282 100644
+--- a/common.c
++++ b/common.c
+@@ -76,13 +76,18 @@
+ #endif
+ 
+ #ifdef __ANDROID__
++// Bionic has no pthread_cancel(). A request is recorded here and SIGRTMIN only wakes the thread, so
++// the handler touches nothing (thread-local storage may call malloc() below API 29).
+ static pthread_once_t android_cancel_once = PTHREAD_ONCE_INIT;
+-static __thread volatile sig_atomic_t android_cancel_requested;
++static pthread_mutex_t android_cancel_mutex = PTHREAD_MUTEX_INITIALIZER;
++static struct {
++  pthread_t thread;
++  enum { cancel_none = 0, cancel_requested, cancel_accepted } state;
++} android_cancels[128];
++#define ANDROID_CANCELS (sizeof(android_cancels) / sizeof(android_cancels[0]))
++static __thread int android_cancel_disabled;
+ 
+-static void android_cancel_handler(int signal_number) {
+-  (void)signal_number;
+-  android_cancel_requested = 1;
+-}
++static void android_cancel_handler(int signal_number) { (void)signal_number; }
+ 
+ static void android_cancel_init(void) {
+   struct sigaction action;
+@@ -92,23 +97,83 @@ static void android_cancel_init(void) {
+   sigaction(SIGRTMIN, &action, NULL);
+ }
+ 
++// The thread's entry, or -1. Call with android_cancel_mutex held.
++static int android_cancel_find(pthread_t thread) {
++  for (size_t i = 0; i < ANDROID_CANCELS; i++)
++    if ((android_cancels[i].state != cancel_none) &&
++        pthread_equal(android_cancels[i].thread, thread))
++      return (int)i;
++  return -1;
++}
++
+ int shairport_pthread_cancel(pthread_t thread) {
+-  // ponytail: cooperative SIGRTMIN cancellation; use native Bionic cancellation if it becomes available.
+   int rc = pthread_once(&android_cancel_once, android_cancel_init);
+   if (rc)
+     return rc;
+-  return pthread_kill(thread, SIGRTMIN);
++  rc = EAGAIN;
++  pthread_mutex_lock(&android_cancel_mutex);
++  if (android_cancel_find(thread) >= 0)
++    rc = 0; // already asked
++  for (size_t i = 0; (rc != 0) && (i < ANDROID_CANCELS); i++) {
++    if (android_cancels[i].state == cancel_none) {
++      android_cancels[i].thread = thread;
++      android_cancels[i].state = cancel_requested;
++      rc = 0;
++    }
++  }
++  pthread_mutex_unlock(&android_cancel_mutex);
++  if (rc == 0)
++    pthread_kill(thread, SIGRTMIN); // it may have ended already: joining it is still fine
++  return rc;
+ }
+ 
+ void shairport_pthread_testcancel(void) {
+-  if (android_cancel_requested)
++  if (android_cancel_disabled)
++    return;
++  int requested = 0;
++  pthread_mutex_lock(&android_cancel_mutex);
++  int i = android_cancel_find(pthread_self());
++  if ((i >= 0) && (android_cancels[i].state == cancel_requested)) {
++    android_cancels[i].state = cancel_accepted;
++    requested = 1;
++  }
++  pthread_mutex_unlock(&android_cancel_mutex);
++  if (requested) {
++    android_cancel_disabled = 1; // as POSIX: the cleanup handlers must run to their end
+     pthread_exit(NULL);
++  }
++}
++
++// The wake-up is lost if it arrives between a pthread_testcancel() and the blocking call after it,
++// so repeat it until the thread has accepted the request or ended.
++int shairport_pthread_join(pthread_t thread, void **value) {
++  int waiting = 1;
++  while (waiting) {
++    pthread_mutex_lock(&android_cancel_mutex);
++    int i = android_cancel_find(thread);
++    waiting = (i >= 0) && (android_cancels[i].state == cancel_requested);
++    pthread_mutex_unlock(&android_cancel_mutex);
++    if (waiting) {
++      if (pthread_kill(thread, SIGRTMIN) != 0)
++        break; // ended, but not joined yet
++      usleep(20000);
++    }
++  }
++#undef pthread_join
++  int rc = pthread_join(thread, value);
++#define pthread_join shairport_pthread_join
++  pthread_mutex_lock(&android_cancel_mutex);
++  int i = android_cancel_find(thread);
++  if (i >= 0)
++    android_cancels[i].state = cancel_none; // a later thread may get the same pthread_t
++  pthread_mutex_unlock(&android_cancel_mutex);
++  return rc;
+ }
+ 
+ int shairport_pthread_setcancelstate(int state, int *old_state) {
+-  (void)state;
+   if (old_state)
+-    *old_state = 0;
++    *old_state = android_cancel_disabled ? PTHREAD_CANCEL_DISABLE : PTHREAD_CANCEL_ENABLE;
++  android_cancel_disabled = (state == PTHREAD_CANCEL_DISABLE);
+   return 0;
+ }
+ 
+diff --git a/rtsp.c b/rtsp.c
+index 0a39c91..6d0cd57 100644
+--- a/rtsp.c
++++ b/rtsp.c
+@@ -190,8 +190,13 @@ void cancel_all_RTSP_threads(airplay_stream_c stream_category, int except_this_o
+   // if the stream category is unspecified_stream_category
+   // all categories are elegible for cancellation
+   // otherwise just the category itself
++  // The threads take conns_lock themselves, so it must not be held while joining them.
+   pthread_mutex_lock(&conns_lock);
+   int i;
++  int joining = 0;
++  rtsp_conn_info **to_join = calloc(nconns + 1, sizeof(rtsp_conn_info *));
++  if (to_join == NULL)
++    die("could not allocate memory for the connections to join");
+   for (i = 0; i < nconns; i++) {
+     if ((conns[i] != NULL) && (conns[i]->running != 0) &&
+         (conns[i]->connection_number != except_this_one) &&
+@@ -208,16 +213,20 @@ void cancel_all_RTSP_threads(airplay_stream_c stream_category, int except_this_o
+     if ((conns[i] != NULL) && (conns[i]->connection_number != except_this_one) &&
+         ((conns[i]->airplay_stream_category == stream_category) ||
+          (stream_category == unspecified_stream_category))) {
+-      debug(2, "Connection %d: %s joining....", conns[i]->connection_number,
+-            get_category_string(conns[i]->airplay_stream_category));
+-      pthread_join(conns[i]->thread, NULL);
+-      debug(2, "Connection %d: %s joined.", conns[i]->connection_number,
+-            get_category_string(conns[i]->airplay_stream_category));
+-      free(conns[i]);
++      to_join[joining++] = conns[i];
+       conns[i] = NULL;
+     }
+   }
+   pthread_mutex_unlock(&conns_lock);
++  for (i = 0; i < joining; i++) {
++    debug(2, "Connection %d: %s joining....", to_join[i]->connection_number,
++          get_category_string(to_join[i]->airplay_stream_category));
++    pthread_join(to_join[i]->thread, NULL);
++    debug(2, "Connection %d: %s joined.", to_join[i]->connection_number,
++          get_category_string(to_join[i]->airplay_stream_category));
++    free(to_join[i]);
++  }
++  free(to_join);
+ }
+ 
+ int old_connection_count = -1;
+@@ -261,20 +270,24 @@ void cleanup_threads(void) {
+ int terminate_conn(int connection_number) {
+   // this will look for a connection by number, cancel it, join it, delete it and send an pre-mpted
+   // metadata message.
++  // The thread takes conns_lock itself, so it must not be held while joining it.
+   int found = 0;
++  pthread_t thread;
+   pthread_mutex_lock(&conns_lock);
+   // look for an empty slot first
+   int i = 0;
+   while ((i < nconns) && (found == 0)) {
+     if ((conns[i] != NULL) && (conns[i]->connection_number == connection_number)) {
+-      pthread_cancel(conns[i]->thread);
+-      pthread_join(conns[i]->thread, NULL);
+-      conns[i] = NULL;
++      thread = conns[i]->thread;
++      pthread_cancel(thread);
++      conns[i] = NULL; // nobody else joins it now
+       found = 1;
+     } else
+       i++;
+   }
+   pthread_mutex_unlock(&conns_lock);
++  if (found)
++    pthread_join(thread, NULL);
+ #ifdef CONFIG_METADATA
+   if (found) {
+     debug(4, "Connection %d: is being terminated; terminate_conn is sending 'prmp'",
+@@ -436,21 +449,31 @@ play_lock_r get_play_lock(rtsp_conn_info *conn, int allow_session_interruption)
+       debug(4, "Connection %d: (%s) is pre-empting play lock from connection %d.",
+             conn->connection_number, get_category_string(conn->airplay_stream_category),
+             previous_principal_conn->connection_number);
+-      terminate_conn(previous_principal_conn->connection_number);
+-      // config.airplay_statusflags |= (1 << 17); // ReceiverSessionIsActive
++      // The previous connection may be ending by itself at this moment, e.g. when the sender
++      // regroups its speakers. It then waits for this lock in release_play_lock(): let it have it.
++      int previous_connection_number = previous_principal_conn->connection_number;
++      int oldState;
++      pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &oldState);
++      pthread_rwlock_unlock(&principal_conn_lock);
++      terminate_conn(previous_connection_number);
++      pthread_rwlock_wrlock(&principal_conn_lock);
++      pthread_setcancelstate(oldState, NULL);
++      if (principal_conn == conn) { // not pre-empted in turn meanwhile
++        // config.airplay_statusflags |= (1 << 17); // ReceiverSessionIsActive
+ #ifdef CONFIG_MRP_RELAY
+-      // Relay flag: advertised only if the sender said it supports relays
+-      if (conn->sender_supports_relay)
+-        config.airplay_statusflags |= (1 << 11); // DeviceSupportsRelay
+-      else
+-        close_relays = clear_relay_flag();
+-      // The controllers' sessions belong to the source that has just been terminated, and the new
+-      // source knows nothing about them, so close the controllers' connections. They will set up
+-      // new sessions with the new source.
+-      close_relays = 1;
++        // Relay flag: advertised only if the sender said it supports relays
++        if (conn->sender_supports_relay)
++          config.airplay_statusflags |= (1 << 11); // DeviceSupportsRelay
++        else
++          close_relays = clear_relay_flag();
++        // The controllers' sessions belong to the source that has just been terminated, and the new
++        // source knows nothing about them, so close the controllers' connections. They will set up
++        // new sessions with the new source.
++        close_relays = 1;
+ #endif
+-      mdns_update_service_records(conn);
+-      response = play_lock_acquired_by_breaking_in;
++        mdns_update_service_records(conn);
++        response = play_lock_acquired_by_breaking_in;
++      }
+     }
+     //    if ((principal_conn != NULL) && (response != play_lock_already_acquired))
+     if (response != play_lock_already_acquired) {
+diff --git a/utilities/debug.h b/utilities/debug.h
+index fdcd19e..e64f65b 100644
+--- a/utilities/debug.h
++++ b/utilities/debug.h
+@@ -31,8 +31,12 @@ SOFTWARE.
+ #include <pthread.h>
+ int shairport_pthread_cancel(pthread_t thread);
+ void shairport_pthread_testcancel(void);
++int shairport_pthread_join(pthread_t thread, void **value);
+ int shairport_pthread_setcancelstate(int state, int *old_state);
+ int shairport_pthread_attr_setinheritsched(pthread_attr_t *attr, int inherit);
++#ifndef PTHREAD_CANCEL_ENABLE
++#define PTHREAD_CANCEL_ENABLE 0
++#endif
+ #ifndef PTHREAD_CANCEL_DISABLE
+ #define PTHREAD_CANCEL_DISABLE 1
+ #endif
+@@ -41,6 +45,7 @@ int shairport_pthread_attr_setinheritsched(pthread_attr_t *attr, int inherit);
+ #endif
+ #define pthread_cancel shairport_pthread_cancel
+ #define pthread_testcancel shairport_pthread_testcancel
++#define pthread_join shairport_pthread_join
+ #define pthread_setcancelstate shairport_pthread_setcancelstate
+ #define pthread_attr_setinheritsched shairport_pthread_attr_setinheritsched
+ #endif

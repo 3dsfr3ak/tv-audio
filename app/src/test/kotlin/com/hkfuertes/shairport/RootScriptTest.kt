@@ -24,8 +24,8 @@ class RootScriptTest {
         executable("flock", "exec 4<&- 9>&-; exec /usr/bin/flock \"${'$'}@\"")
         val nqptp = executable("libnqptp.so", "echo \"${'$'}NQPTP_PORT_BASE\" > \"${'$'}NQPTP_SHM_DIRECTORY/nqptp\"; exec sleep 60")
         val processes = mutableListOf<Process>()
-        fun start(airplay2: Boolean): Process = ProcessBuilder(
-            "sh", "-c", rootScript(nqptp.path, directory.path, airplay2, 319),
+        fun start(airplay2: Boolean, root: Boolean = true): Process = ProcessBuilder(
+            "sh", "-c", rootScript(nqptp.path, directory.path, airplay2, 319, root),
         ).redirectErrorStream(true).apply {
             environment()["PATH"] = bin.path + ":" + environment()["PATH"]
             environment()["TEST_DIRECTORY"] = directory.path
@@ -62,6 +62,14 @@ class RootScriptTest {
             stop(ptp)
             assertEquals(listOf("force-low-latency-mode enabled", "force-low-latency-mode disabled"), calls.readLines())
             calls.delete()
+
+            // Without root NQPTP still starts, but Wi-Fi is left alone.
+            val unprivileged = start(true, root = false)
+            val plain = ready(unprivileged)
+            assertTrue(plain.contains("$NQPTP_MARKER up"))
+            assertFalse(plain.any { it.startsWith(WIFI_MARKER) })
+            stop(unprivileged)
+            assertFalse(calls.exists())
 
             // A replacement helper must not enable Wi-Fi until the old cleanup finishes.
             val old = start(true)

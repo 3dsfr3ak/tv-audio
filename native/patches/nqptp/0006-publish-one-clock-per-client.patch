@@ -1,0 +1,96 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: 3dsfr3ak <2717524+3dsfr3ak@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 00:30:00 +0100
+Subject: [PATCH] publish one clock per client and follow timeline changes
+
+With a learned clock source (0005) a second speaker of the group could write the
+client's master clock too, alternating with the named one and without a matching
+clock change offset. Let only one source publish, preferring the named one. Also
+restart a clock whose offset jumps by more than a second instead of smoothing.
+---
+diff --git a/nqptp-clock-sources.h b/nqptp-clock-sources.h
+index b52050e..0c55d12 100644
+--- a/nqptp-clock-sources.h
++++ b/nqptp-clock-sources.h
+@@ -55,6 +55,8 @@ typedef struct {
+   int64_t grandmasterChangeOffset;
+   int identical_previous_preciseOriginTimestamp_count;
+   int wakeup_sent;
++  int learned;               // not named by the client, but learned from its Announce
++  int large_negative_jitters; // consecutive samples more than a second behind the offset
+ 
+ } clock_source_private_data;
+ 
+diff --git a/nqptp-message-handlers.c b/nqptp-message-handlers.c
+index 6b979f1..930b0df 100644
+--- a/nqptp-message-handlers.c
++++ b/nqptp-message-handlers.c
+@@ -294,6 +294,26 @@ void handle_sync(char *buf, ssize_t recv_len, clock_source_private_data *clock_p
+   }
+ }
+ 
++// Several senders can deliver timing to one client: the one it named and, for example, another
++// speaker in its group. Only one at a time may write the client's master clock: each has its own
++// history, so an interleaved clock and clock change offset would not belong together. Prefer the
++// named one, and otherwise stay with the current one until it has been silent for a while.
++static int publishing_clock[MAX_CLIENTS]; // index + 1, 0 if none
++static uint64_t publishing_time[MAX_CLIENTS];
++
++static int may_publish(int client_id, clock_source_private_data *clock, uint64_t time_now) {
++  clock_source_private_data *clocks = clients[client_id].clocks_private;
++  int index = (int)(clock - clocks) + 1;
++  int current = publishing_clock[client_id];
++  if ((current != index) && (current != 0) && (clocks[current - 1].clock_id != 0) &&
++      ((int64_t)(time_now - publishing_time[client_id]) < 3000000000) &&
++      ((clock->learned != 0) || (clocks[current - 1].learned == 0)))
++    return 0;
++  publishing_clock[client_id] = index;
++  publishing_time[client_id] = time_now;
++  return 1;
++}
++
+ void handle_follow_up(char *buf, ssize_t recv_len, clock_source_private_data *clock_private_info,
+                       int client_id, uint64_t reception_time) {
+   // The same Follow_Up on the wire is offered to every client that has this
+@@ -444,6 +464,17 @@ void handle_follow_up(char *buf, ssize_t recv_len, clock_source_private_data *cl
+         if (clock_private_info->previous_offset_time != 0) {
+           time_since_previous_offset = reception_time - clock_private_info->previous_offset_time;
+           jitter = offset - clock_private_info->previous_offset;
++          // More than a second is not jitter: the clock's timeline has changed, for example when
++          // the follow-ups of a new grandmaster come later than its announcement. Smoothing would
++          // never get there, so start afresh. A few late packets must not cause that.
++          if (jitter < -1000000000)
++            clock_private_info->large_negative_jitters++;
++          else
++            clock_private_info->large_negative_jitters = 0;
++          if ((jitter > 1000000000) || (clock_private_info->large_negative_jitters >= 3)) {
++            clock_private_info->large_negative_jitters = 0;
++            clock_private_info->previous_offset_time = 0;
++          }
+         }
+ 
+         // We take any positive or a limited negative jitter as a sync event in
+@@ -517,7 +548,9 @@ void handle_follow_up(char *buf, ssize_t recv_len, clock_source_private_data *cl
+               client->clock_is_active != 0 ? ". " : "*.", correction_field,
+               0.000001 * time_since_previous_offset, ntohs(msg->header.sequenceId),
+               clock_private_info->follow_up_number, clock_private_info->ip);
+-        if (client->clock_is_active) {
++        if (may_publish(client_id, clock_private_info, reception_time) == 0) {
++          debug(2, "Clock at %s is not the client's current one.", clock_private_info->ip);
++        } else if (client->clock_is_active) {
+           update_master_clock_info(client_id, clock_private_info->grandmasterIdentity,
+                                    (const char *)&clock_private_info->ip, reception_time,
+                                    smoothed_offset,
+diff --git a/nqptp.c b/nqptp.c
+index ab976bb..b798846 100644
+--- a/nqptp.c
++++ b/nqptp.c
+@@ -429,6 +429,8 @@ int main(int argc, char **argv) {
+                     // client never named -- an IPv4 sender while the AirPlay session
+                     // itself runs over IPv6, say. Learn the clock from its Announce.
+                     the_clock = create_clock_source_record(sender_string, clocks_private);
++                    if (the_clock != -1)
++                      clocks_private[the_clock].learned = 1;
+                   }
+                   if (the_clock != -1) {
+                     clocks_private[the_clock].time_of_last_use =

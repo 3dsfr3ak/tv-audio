@@ -9,6 +9,9 @@ import java.util.concurrent.CopyOnWriteArraySet
 object EngineStatus {
     @Volatile var nqptp = false
         private set
+    /** First of the two UDP ports of the running NQPTP, null without one. */
+    @Volatile var nqptpPortBase: Int? = null
+        private set
     @Volatile var shairport = false
         private set
     /** Registered with NsdManager, at all and as an AirPlay 2 receiver (`_airplay._tcp`). */
@@ -63,8 +66,9 @@ object EngineStatus {
         changed()
     }
 
-    fun nqptpRunning(running: Boolean) {
+    fun nqptpRunning(running: Boolean, portBase: Int? = null) {
         nqptp = running
+        nqptpPortBase = portBase.takeIf { running }
         changed()
     }
 

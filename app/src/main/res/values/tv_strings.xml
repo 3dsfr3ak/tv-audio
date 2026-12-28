@@ -50,6 +50,10 @@
     <string name="tv_latency_offset">Audio-Versatz (Sekunden)</string>
     <string name="tv_latency_offset_hint">Negativ gibt Audio früher aus, positiv später. 0 ist aus.</string>
     <string name="tv_latency_offset_invalid">Bitte eine Zahl zwischen -1 und 1 Sekunden eingeben.</string>
+    <string name="tv_ptp_ports">Zeitsynchronisation (PTP-Ports)</string>
+    <string name="tv_ptp_ports_auto">%1$s (%2$s)</string>
+    <string name="tv_ptp_ports_info">PTP-Ports erklären</string>
+    <string name="tv_ptp_ports_explanation">AirPlay 2 braucht eine gemeinsame Uhr (PTP). Sender schicken sie immer an die Ports 319 und 320.\n\n319/320: TV Audio lauscht direkt dort. Das geht nur, wenn das Gerät diese Ports für Apps freigibt.\n\n1319/1320: für Geräte, die 319 und 320 sperren, zum Beispiel die meisten Android-TVs. Dort ist zusätzlich eine lokale Umleitung von 319 auf 1319 und von 320 auf 1320 nötig.\n\nAuto prüft bei jedem Start, was das Gerät erlaubt, und wählt passend.</string>
     <string name="tv_video_target">Wähle „TV Audio Video“ am iPhone.</string>
     <string name="tv_video_component_missing">Die Komponente TV Audio Video muss installiert sein.</string>
 </resources>

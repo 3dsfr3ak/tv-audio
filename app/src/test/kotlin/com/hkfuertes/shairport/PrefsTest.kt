@@ -22,4 +22,13 @@ class PrefsTest {
         assertNull(Prefs.parseLatencyOffset("2.0"))
         assertNull(Prefs.parseLatencyOffset(null))
     }
+
+    @Test
+    fun nqptpPortsFollowTheDeviceUnlessChosen() {
+        assertEquals(319, Prefs.nqptpPortBase(Prefs.NQPTP_PORTS_AUTO) { true })
+        assertEquals(1319, Prefs.nqptpPortBase(Prefs.NQPTP_PORTS_AUTO) { false })
+        assertEquals(1319, Prefs.nqptpPortBase(null) { false })
+        assertEquals(319, Prefs.nqptpPortBase("319") { error("no probe") })
+        assertEquals(1319, Prefs.nqptpPortBase("1319") { error("no probe") })
+    }
 }

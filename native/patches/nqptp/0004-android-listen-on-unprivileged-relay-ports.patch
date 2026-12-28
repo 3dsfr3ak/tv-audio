@@ -1,22 +1,31 @@
 diff --git a/nqptp.c b/nqptp.c
-index 73b17f0..189c38a 100644
+index fbded29..76fa286 100644
 --- a/nqptp.c
 +++ b/nqptp.c
-@@ -212,9 +212,10 @@ int main(int argc, char **argv) {
+@@ -212,9 +212,19 @@ int main(int argc, char **argv) {
   
    sockets_open_stuff.sockets_open = 0;
  
 -  // open PTP sockets
 -  open_sockets_at_port(NULL, 319, &sockets_open_stuff);
 -  open_sockets_at_port(NULL, 320, &sockets_open_stuff);
-+  // open PTP sockets -- unprivileged ports on Android, where only the root user
-+  // may bind below 1024; a relay on the LAN moves the PTP packets here.
-+  open_sockets_at_port(NULL, 1319, &sockets_open_stuff);
-+  open_sockets_at_port(NULL, 1320, &sockets_open_stuff);
++  // open PTP sockets -- NQPTP_PORT_BASE and the port after it. The default is unprivileged:
++  // on Android only the root user may bind below 1024, so a redirect or relay moves the PTP
++  // packets here. 319 listens on the real ports where the system lets apps bind them.
++  long port_base = 1319;
++  const char *port_base_setting = getenv("NQPTP_PORT_BASE");
++  if (port_base_setting != NULL) {
++    char *end = NULL;
++    port_base = strtol(port_base_setting, &end, 10);
++    if (end == port_base_setting || *end != '\0' || port_base < 1 || port_base > 65534)
++      die("NQPTP_PORT_BASE \"%s\" is not a valid port.", port_base_setting);
++  }
++  open_sockets_at_port(NULL, (uint16_t)port_base, &sockets_open_stuff);
++  open_sockets_at_port(NULL, (uint16_t)(port_base + 1), &sockets_open_stuff);
  
    epoll_fd = -1;
  
-@@ -369,7 +370,8 @@ int main(int argc, char **argv) {
+@@ -375,7 +385,8 @@ int main(int argc, char **argv) {
              } else if (recv_len >= (ssize_t)sizeof(struct ptp_common_message_header)) {
  
                // check its credentials
@@ -26,12 +35,12 @@ index 73b17f0..189c38a 100644
  
                // initialise the connection info
                void *sender_addr = NULL;
-@@ -390,7 +392,7 @@ int main(int argc, char **argv) {
+@@ -396,7 +407,7 @@ int main(int argc, char **argv) {
                  sender_port = ntohs(sa4->sin_port);
                }
  
 -              if (sender_port == receiver_port) {
-+              if (sender_port == receiver_port || receiver_port == 1319 || receiver_port == 1320) {
++              if (sender_port == receiver_port || port_base != 319) {
  
                  char sender_string[256];
                  memset(sender_string, 0, sizeof(sender_string));

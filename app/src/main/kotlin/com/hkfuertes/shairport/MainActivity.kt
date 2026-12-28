@@ -19,11 +19,13 @@ import android.text.format.DateUtils
 import android.view.Gravity
 import android.view.TextureView
 import android.view.View
+import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
@@ -326,9 +328,10 @@ class MainActivity : Activity() {
         options.addView(latencyLabel)
         options.addView(latencyHint)
         options.addView(latency)
+        addPtpPorts(options)
         AlertDialog.Builder(this)
             .setTitle(R.string.tv_settings)
-            .setView(options)
+            .setView(ScrollView(this).apply { addView(options) })
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 val text = latency.text.toString().trim()
                 val seconds = if (text.isEmpty()) 0.0 else Prefs.parseLatencyOffset(text)
@@ -341,6 +344,58 @@ class MainActivity : Activity() {
                 }
             }
             .show()
+    }
+
+    /** "Auto (319/320)" with the ports in use, and an info button that explains them. */
+    private fun addPtpPorts(options: LinearLayout) {
+        val density = resources.displayMetrics.density
+        val values = Prefs.choices(this).getValue(Prefs.NQPTP_PORT_BASE)
+        val labels = Prefs.labels(this).getValue(Prefs.NQPTP_PORT_BASE)
+        fun selected() = values.indexOf(preferences.getString(Prefs.NQPTP_PORT_BASE, null)).coerceAtLeast(0)
+        fun summary(): String {
+            val label = labels[selected()]
+            return if (values[selected()] != Prefs.NQPTP_PORTS_AUTO) label
+                else getString(R.string.tv_ptp_ports_auto, label, Prefs.nqptpPortsLabel(Prefs.nqptpPortBase(preferences)))
+        }
+        val label = TextView(this).apply {
+            text = getString(R.string.tv_ptp_ports)
+            textSize = 16f
+            setPadding(0, (16 * density).toInt(), 0, 0)
+        }
+        val choice = Button(this).apply {
+            text = summary()
+            isAllCaps = false
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle(R.string.tv_ptp_ports)
+                    .setSingleChoiceItems(labels.toTypedArray(), selected()) { dialog, index ->
+                        preferences.edit().putString(Prefs.NQPTP_PORT_BASE, values[index]).apply()
+                        text = summary()
+                        dialog.dismiss()
+                    }
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show()
+            }
+        }
+        val info = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
+            text = "\u24D8"
+            isAllCaps = false // else the capital circled, an I
+            textSize = 20f
+            contentDescription = getString(R.string.tv_ptp_ports_info)
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle(R.string.tv_ptp_ports)
+                    .setMessage(R.string.tv_ptp_ports_explanation)
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show()
+            }
+        }
+        options.addView(label)
+        options.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(choice)
+            addView(info, LinearLayout.LayoutParams((56 * density).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT))
+        })
     }
 
     private fun showCoverSettings() {

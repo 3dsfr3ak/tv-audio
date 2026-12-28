@@ -10,7 +10,7 @@ man-in-the-middle for the sender it detects, and belongs on your own network onl
 
 See the [technical notes in German](DOKUMENTATION.md) for the packet path, receiver clock, and diagnostics.
 
-TV Audio's Android NQPTP backend listens on UDP 1319 and 1320. An explicitly configured Linux gateway can translate the destination ports for PTP sent over a routed link. Android then measures the clock offset on the television itself.
+On devices that keep ports below 1024 from apps, TV Audio's Android NQPTP backend listens on UDP 1319 and 1320; elsewhere it uses 319 and 320 and needs no relay (see [NQPTP port](../README.md#nqptp-port)). An explicitly configured Linux gateway can translate the destination ports for PTP sent over a routed link. Android then measures the clock offset on the television itself.
 
 Use a gateway on the actual IPv4 path between your own sender and Android TV, with the sender and receiver on separate routed networks. IPv4 forwarding and the corresponding firewall permissions are part of the gateway setup. The template handles only port translation for one explicitly configured sender and receiver.
 

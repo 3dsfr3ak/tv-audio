@@ -55,6 +55,9 @@ object EngineStatus {
     fun removeListener(listener: () -> Unit) = listeners.remove(listener)
     private fun changed() = listeners.forEach { it() }
 
+    /** [ArtistNames.display] has changed; lookups and timing keep the artist as sent. */
+    internal fun artistConfirmed() = changed()
+
     fun wifiAddress(address: String?) {
         this.address = address
         changed()

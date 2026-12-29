@@ -15,6 +15,14 @@ import kotlin.math.abs
 internal data class LyricsTrack private constructor(val title: String, val artist: String, val album: String) {
     fun withoutAlbum(): LyricsTrack = copy(album = "")
 
+    /** The same track without the artist's last " • …" segment, null if there is none. */
+    fun withShortArtist(): LyricsTrack? = ArtistNames.shortened(artist)?.let { copy(artist = it) }
+
+    /** Keys of saved lyrics for this track, including those saved while a hint was still in the artist. */
+    fun savedKeys(): List<LyricsTrack> =
+        (listOfNotNull(this, withShortArtist()) + ArtistNames.knownHints.map { copy(artist = "$artist • $it") })
+            .flatMap { listOf(it, it.withoutAlbum()) }.distinct()
+
     companion object {
         private val spaces = Regex("\\s+")
 
@@ -25,7 +33,7 @@ internal data class LyricsTrack private constructor(val title: String, val artis
             else LyricsTrack(name, performer, normalize(album))
         }
 
-        private fun normalize(text: String?): String =
+        fun normalize(text: String?): String =
             Normalizer.normalize(text.orEmpty().trim().replace(spaces, " "), Normalizer.Form.NFC)
                 .lowercase(Locale.ROOT)
     }
@@ -42,19 +50,7 @@ internal class LyricsLibrary(private val directory: File) {
     fun import(input: InputStream, activeTrack: LyricsTrack?) {
         val text = readUtf8(input, MAX_FILE_BYTES)
         val lyrics = Lrc.parse(text)
-        val tagged = LyricsTrack.from(lyrics.title, lyrics.artist, lyrics.album)
-        val target = when {
-            tagged == null -> {
-                val current = activeTrack ?: throw MissingTrack()
-                val matching = LyricsTrack.from(lyrics.title ?: current.title, lyrics.artist ?: current.artist, current.album)
-                if (matching != current) throw MissingTrack()
-                current
-            }
-            tagged.album.isEmpty() && activeTrack != null && activeTrack.withoutAlbum() == tagged -> activeTrack
-            else -> tagged
-        }
-
-        write(fileFor(target), text)
+        write(fileFor(importTarget(lyrics, activeTrack)), text)
     }
 
     fun findOnline(query: LrclibQuery): Saved? = readSaved(onlineFile(query))
@@ -87,7 +83,7 @@ internal class LyricsLibrary(private val directory: File) {
     }
 
     fun find(track: LyricsTrack, durationMs: Long): Saved? =
-        sequenceOf(track, track.withoutAlbum()).distinct().firstNotNullOfOrNull { key ->
+        track.savedKeys().firstNotNullOfOrNull { key ->
             val found = readSaved(fileFor(key)) ?: return@firstNotNullOfOrNull null
             val length = found.lyrics.durationMs
             found.takeUnless { durationMs > 0 && length != null && abs(length - durationMs) > 3_000 }
@@ -103,8 +99,21 @@ internal class LyricsLibrary(private val directory: File) {
         return File(directory, digest.joinToString("") { "%02x".format(it) } + ".lrc")
     }
 
-    private companion object {
-        const val MAX_FILE_BYTES = 256 * 1024
+    companion object {
+        private const val MAX_FILE_BYTES = 256 * 1024
+
+        /** The track a file belongs to: its own tags, completed by the playing track if they agree. */
+        fun importTarget(lyrics: Lrc, activeTrack: LyricsTrack?): LyricsTrack {
+            val active = listOfNotNull(activeTrack, activeTrack?.withShortArtist())
+            val tagged = LyricsTrack.from(lyrics.title, lyrics.artist, lyrics.album)
+            if (tagged == null) {
+                val current = activeTrack ?: throw MissingTrack()
+                val matching = LyricsTrack.from(lyrics.title ?: current.title, lyrics.artist ?: current.artist, current.album)
+                return active.firstOrNull { it == matching } ?: throw MissingTrack()
+            }
+            if (tagged.album.isNotEmpty()) return tagged
+            return active.firstOrNull { it.withoutAlbum() == tagged } ?: tagged
+        }
     }
 }
 

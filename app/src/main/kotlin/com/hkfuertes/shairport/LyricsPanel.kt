@@ -119,7 +119,10 @@ internal class LyricsPanel(private val activity: Activity) {
         val lookup = if (automatic()) LrclibQuery.from(target.track, target.durationMs) else null
         io.execute {
             val local = library.find(target.track, target.durationMs)
-            val cached = if (local == null && lookup != null) onlineCache.findOnline(lookup) else null
+            val cached = if (local == null && lookup != null) {
+                onlineCache.findOnline(lookup) ?: lookup.withShortArtist()?.let(onlineCache::findOnline)
+                    ?.also { ArtistNames.confirm(lookup.track.artist) }
+            } else null
             main.post {
                 if (closed || id != request) return@post
                 when {
@@ -135,9 +138,9 @@ internal class LyricsPanel(private val activity: Activity) {
     private fun fetchOnline(id: Int, lookup: LrclibQuery) {
         fetch = network.submit {
             val stillActive = { id == request && automatic() }
-            val text = LrclibClient.fetch(lookup, stillActive) ?: return@submit
+            val match = LrclibClient.fetch(lookup, stillActive) ?: return@submit
             if (!stillActive() || Thread.currentThread().isInterrupted) return@submit
-            val result = runCatching { onlineCache.saveOnline(lookup, text) }.getOrNull()
+            val result = runCatching { onlineCache.saveOnline(match.query, match.text) }.getOrNull()
                 ?: return@submit
             main.post {
                 if (!closed && resumed && id == request && automatic()) showSaved(result, online = true)

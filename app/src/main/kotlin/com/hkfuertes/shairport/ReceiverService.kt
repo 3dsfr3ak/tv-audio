@@ -68,7 +68,7 @@ class ReceiverService : Service() {
                 } else null
                 EngineStatus.updateTrack(EngineStatus.Track(
                     title = track?.getString(MediaMetadata.METADATA_KEY_TITLE),
-                    artist = track?.getString(MediaMetadata.METADATA_KEY_ARTIST),
+                    artist = ArtistNames.withoutKnownHint(track?.getString(MediaMetadata.METADATA_KEY_ARTIST)),
                     album = track?.getString(MediaMetadata.METADATA_KEY_ALBUM),
                     artworkUri = track?.getString(MediaMetadata.METADATA_KEY_ART_URI),
                     remoteAvailable = data.getBoolean(NowPlaying.KEY_REMOTE),
@@ -143,6 +143,7 @@ class ReceiverService : Service() {
         }.also { it.start() }
         nowPlaying = NowPlaying(this, ::remote)
         nowPlaying.enabled = Prefs.get(this).getBoolean(Prefs.NOW_PLAYING, false)
+        ArtistNames.onConfirmed = { main.post { if (!destroyed) nowPlaying.refresh() } }
         EngineStatus.wifiAddress(wifiAddress())
         getSystemService(ConnectivityManager::class.java).registerNetworkCallback(
             NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(),
@@ -185,6 +186,7 @@ class ReceiverService : Service() {
             stopRoot(watcher)
         }
         volumeSync.stop()
+        ArtistNames.onConfirmed = null
         nowPlaying.release()
         multicastLock?.takeIf { it.isHeld }?.release()
         wifiLock?.takeIf { it.isHeld }?.release()

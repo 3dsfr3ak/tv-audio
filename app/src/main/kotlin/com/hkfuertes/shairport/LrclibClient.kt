@@ -27,17 +27,33 @@ internal object LrclibClient {
     @Synchronized
     fun forget(query: LrclibQuery) {
         misses.remove(query)
+        query.withShortArtist()?.let(misses::remove)
     }
 
+    /** [query] is what to cache the text under. */
+    class Match(val query: LrclibQuery, val text: String)
+
+    /** Searches for the full artist first, then without a last " • …" segment (see [ArtistNames]). */
     @Synchronized
-    fun fetch(query: LrclibQuery, stillActive: () -> Boolean): String? {
+    fun fetch(query: LrclibQuery, stillActive: () -> Boolean): Match? {
+        lookup(query, stillActive)?.let { return Match(query, it.second) }
+        val short = query.withShortArtist() ?: return null
+        // Without an answer to the full artist, a match would not prove that the rest is a hint.
+        if ((misses[query] ?: 0L) <= SystemClock.elapsedRealtime()) return null
+        val (candidate, text) = lookup(short, stillActive) ?: return null
+        if (candidate.track.artist != short.track.artist) return Match(query, text)
+        ArtistNames.confirm(query.track.artist)
+        return Match(short, text)
+    }
+
+    private fun lookup(query: LrclibQuery, stillActive: () -> Boolean): Pair<LrclibCandidate, String>? {
         val now = SystemClock.elapsedRealtime()
         if (now < retryAt || (misses[query] ?: 0L) > now) return null
 
         val exact = if (query.durationSeconds != null && query.track.album.isNotEmpty()) {
             (request("get", query, stillActive) as? JSONObject)?.candidate()
         } else null
-        if (exact != null && exact.isExactFor(query)) exact.timedText()?.let { return it }
+        if (exact != null && exact.isExactFor(query)) exact.timedText()?.let { return exact to it }
 
         val search = request("search", query, stillActive) as? JSONArray
         val candidates = buildList {
@@ -46,15 +62,15 @@ internal object LrclibClient {
                 for (i in 0 until search.length()) search.optJSONObject(i)?.candidate()?.let(::add)
             }
         }
-        val text = candidates.mapNotNull { item -> item.scoreFor(query)?.let { item to it } }
+        val match = candidates.mapNotNull { item -> item.scoreFor(query)?.let { item to it } }
             .sortedWith(compareByDescending<Pair<LrclibCandidate, Int>> { it.second }
                 .thenByDescending { it.first.wordFile != null })
-            .firstNotNullOfOrNull { it.first.timedText() }
-        if (text == null && search != null) {
+            .firstNotNullOfOrNull { (item, _) -> item.timedText()?.let { item to it } }
+        if (match == null && search != null) {
             misses[query] = SystemClock.elapsedRealtime() + MISS_TTL_MS
             if (misses.size > 128) misses.remove(misses.keys.first())
         }
-        return text
+        return match
     }
 
     private fun request(operation: String, query: LrclibQuery, stillActive: () -> Boolean): Any? {

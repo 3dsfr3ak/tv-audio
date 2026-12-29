@@ -5,6 +5,8 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal data class LrclibQuery(val track: LyricsTrack, val durationSeconds: Int?) {
+    fun withShortArtist(): LrclibQuery? = track.withShortArtist()?.let { copy(track = it) }
+
     companion object {
         fun from(track: LyricsTrack, durationMs: Long): LrclibQuery? {
             if (listOf(track.title, track.artist, track.album).any { it.length > 256 }) return null

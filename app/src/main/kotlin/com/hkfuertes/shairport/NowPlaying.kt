@@ -46,6 +46,9 @@ class NowPlaying(private val context: Context, private val remote: (Int) -> Unit
         show()
     }
 
+    /** Shows the same track again after [ArtistNames] has learned more. */
+    fun refresh() = show()
+
     fun release() {
         notifications.cancel(NOTIFICATION_ID)
         session?.release()
@@ -57,6 +60,7 @@ class NowPlaying(private val context: Context, private val remote: (Int) -> Unit
     private fun show() {
         val state = last.getInt(KEY_STATE) // Shairport's play_status_type: PlaybackState's numbers
         val title = last.getString(MediaMetadata.METADATA_KEY_TITLE)
+        val artist = ArtistNames.display(last.getString(MediaMetadata.METADATA_KEY_ARTIST))
         val remote = last.getBoolean(KEY_REMOTE)
         val showNotification = enabled && title != null
         if (state < PlaybackState.STATE_PAUSED || (!remote && !showNotification)) return release()
@@ -70,7 +74,7 @@ class NowPlaying(private val context: Context, private val remote: (Int) -> Unit
         session.setMetadata(
             MediaMetadata.Builder()
                 .putString(MediaMetadata.METADATA_KEY_TITLE, title)
-                .putString(MediaMetadata.METADATA_KEY_ARTIST, last.getString(MediaMetadata.METADATA_KEY_ARTIST))
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
                 .putString(MediaMetadata.METADATA_KEY_ALBUM, last.getString(MediaMetadata.METADATA_KEY_ALBUM))
                 .putBitmap(MediaMetadata.METADATA_KEY_ART, artwork)
                 .apply { last.getLong(MediaMetadata.METADATA_KEY_DURATION).takeIf { it > 0 }?.let { putLong(MediaMetadata.METADATA_KEY_DURATION, it) } }
@@ -93,7 +97,7 @@ class NowPlaying(private val context: Context, private val remote: (Int) -> Unit
             .setSmallIcon(R.drawable.ic_airplay_audio)
             .setLargeIcon(artwork)
             .setContentTitle(title)
-            .setContentText(last.getString(MediaMetadata.METADATA_KEY_ARTIST))
+            .setContentText(artist)
             .setContentIntent(
                 PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE),
             )

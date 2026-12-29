@@ -201,7 +201,7 @@ class MainActivity : Activity() {
             EngineStatus.advertising -> getString(R.string.tv_status_ready, name)
             else -> getString(R.string.tv_status_waiting)
         }
-        val trackDetails = listOfNotNull(track.artist, track.album)
+        val trackDetails = listOfNotNull(ArtistNames.display(track.artist), track.album)
             .filter(String::isNotBlank).joinToString(" · ")
         details.text = trackDetails
         details.visibility = if (streaming && trackDetails.isNotEmpty()) View.VISIBLE else View.GONE

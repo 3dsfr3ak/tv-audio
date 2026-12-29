@@ -100,18 +100,37 @@ internal object MotionCatalog {
         """"(?:motionDetailSquare|motionSquareVideo1x1|backgroundMotion1x1)"\s*:\s*\{[^<]{0,1800}?"video"\s*:\s*"([^"]+\.m3u8[^"]*)"""",
     )
 
+    /** Searches for the full artist first, then without a last " • …" segment (see [ArtistNames]). */
     fun find(track: LyricsTrack): String? {
         if (listOf(track.title, track.artist, track.album).any { it.length > 256 }) return null
+        val full = search(track)
+        val short = track.withShortArtist()
+        if (short == null || full.known || !full.answered) return full.clip
+        val fallback = search(short)
+        if (fallback.known) ArtistNames.confirm(track.artist)
+        return fallback.clip
+    }
+
+    /** [known]: the catalog has the song; [answered]: every country replied. */
+    private class Result(val clip: String?, val known: Boolean, val answered: Boolean)
+
+    private fun search(track: LyricsTrack): Result {
         val alternatives = mutableListOf<Collection>()
+        var known = false
+        var answered = true
         for (country in listOf("de", "us")) {
-            val matches = runCatching { collections(track, country) }.getOrNull().orEmpty()
+            val reply = runCatching { collections(track, country) }.getOrNull()
+            if (reply == null) answered = false
+            val matches = reply.orEmpty()
+            if (matches.isNotEmpty()) known = true
             val exact = matches.filter { track.album.isNotEmpty() && it.album == track.album }
-            exact.firstNotNullOfOrNull(::clip)?.let { return it }
+            exact.firstNotNullOfOrNull(::clip)?.let { return Result(it, known, answered) }
             alternatives += matches - exact.toSet()
         }
         // Compilations and playlists can label a recording with a different album.
         // Fall back to the catalog's releases of the same song and artist.
-        return alternatives.distinctBy(Collection::id).take(4).firstNotNullOfOrNull(::clip)
+        val clip = alternatives.distinctBy(Collection::id).take(4).firstNotNullOfOrNull(::clip)
+        return Result(clip, known, answered)
     }
 
     private data class Collection(val country: String, val id: Long, val album: String)
@@ -124,7 +143,7 @@ internal object MotionCatalog {
         selectVariant(master, playlist)?.toString()
     }.getOrNull()
 
-    private fun collections(track: LyricsTrack, country: String): List<Collection> {
+    private fun collections(track: LyricsTrack, country: String): List<Collection>? {
         val url = Uri.parse("https://itunes.apple.com/search").buildUpon()
             .appendQueryParameter("term", "${track.title} ${track.artist}")
             .appendQueryParameter("country", country)
@@ -132,7 +151,7 @@ internal object MotionCatalog {
             .appendQueryParameter("entity", "song")
             .appendQueryParameter("limit", "25")
             .build()
-        val response = get(url.toString(), 256 * 1024) ?: return emptyList()
+        val response = get(url.toString(), 256 * 1024) ?: return null
         val rows = JSONObject(response).optJSONArray("results") ?: return emptyList()
         return buildList {
             for (index in 0 until rows.length()) {

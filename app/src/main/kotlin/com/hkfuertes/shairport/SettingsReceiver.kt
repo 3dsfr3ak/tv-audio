@@ -57,7 +57,7 @@ class SettingsReceiver : BroadcastReceiver() {
         mapOf(
             "source" to EngineStatus.source,
             "title" to track.title,
-            "artist" to track.artist,
+            "artist" to ArtistNames.display(track.artist),
             "album" to track.album,
             "address" to EngineStatus.address,
             "nqptp_ports" to EngineStatus.nqptpPortBase?.let(Prefs::nqptpPortsLabel),

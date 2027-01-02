@@ -53,7 +53,14 @@ public final class Setup {
     static boolean markerOk(File result, String bootId) {
         String s = readSmall(result, 8192);
         if (s == null || bootId.isEmpty()) return false;
-        return s.contains("boot_id=" + bootId) && s.contains(R319) && s.contains(R320);
+        if (!s.contains("boot_id=" + bootId)) return false;
+        int i4 = s.indexOf("ipv4:");
+        int i6 = s.indexOf("ipv6:");
+        if (i4 < 0 || i6 < 0 || i6 < i4) return false;
+        String v4 = s.substring(i4, i6);
+        String v6 = s.substring(i6);
+        return v4.contains(R319) && v4.contains(R320) &&
+               v6.contains(R319) && v6.contains(R320);
     }
 
     static String statusText(Context ctx) {

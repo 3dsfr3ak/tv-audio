@@ -116,10 +116,11 @@ debugging.)
   trigger finds its own task, writes the eight IDs (uid/gid/suid/sgid/euid/
   egid/fsuid/fsgid = 0), `securebits` and the five capability words (full caps,
   76 bytes) into `cred`, and sets `selinux_enforcing=0`. It then executes
-  `/system/bin/sh -c` as uid 0, which adds the two `iptables` rules and writes
-  `iptables_result.txt` containing `boot_id` and
-  `iptables -t nat -S PREROUTING`. Afterwards `ashmem_misc.fops` is restored to
-  `ashmem_fops`.
+  `/system/bin/sh -c` as uid 0, which adds the two `iptables` and the two
+  `ip6tables` REDIRECT rules and writes `iptables_result.txt` containing
+  `boot_id`, an `ipv4:` section (`iptables -t nat -S PREROUTING`) and an
+  `ipv6:` section (`ip6tables -t nat -S PREROUTING`). Afterwards
+  `ashmem_misc.fops` is restored to `ashmem_fops`.
 - **`selinux_enforcing` pitfall:** on this build `enforcing`
   (`0xffffff8009182984`) is followed directly by an 8-byte `kmem_cache`
   pointer (bytes `+4..+7 = 00 8f 00 00`). A normal write with `count=5` would
@@ -165,8 +166,9 @@ On `BOOT_COMPLETED` / `MY_PACKAGE_REPLACED`:
    `GHOSTLOCK_ADBD_ROOT_CONFIGFS=1`, `GHOSTLOCK_SELF_ROOT=1`,
    `GHOSTLOCK_MAIN_MAX_ATTEMPTS=1`, `GHOSTLOCK_RESULT_FILE=files/iptables_result.txt`.
    After success (or a 75 s timeout) the helper is killed.
-4. Verify the result (boot ID + both rules in `iptables_result.txt`) and store
-   it in SharedPreferences (`mitv_root`). On failure: 5 min cooldown, at most 3
+4. Verify the result (boot ID + both rules in both the `ipv4:` and `ipv6:`
+   sections of `iptables_result.txt`) and store it in SharedPreferences
+   (`mitv_root`). On failure: 5 min cooldown, at most 3
    automatic attempts, then manual via the "Jetzt einrichten" button in the
    app.
 5. `last_boot`/`last_ms`/`last_ok`/`fails` are written before the risky step so
@@ -199,8 +201,9 @@ cooldown).
 
 ### Resulting state per boot
 
-- `nat/PREROUTING` on `wlan0`:
-  `-p udp --dport 319 -j REDIRECT --to-ports 1319` and `320→1320`.
+- `nat/PREROUTING` on `wlan0` for both `iptables` and `ip6tables`:
+  `-p udp --dport 319 -j REDIRECT --to-ports 1319` and `320→1320`. The result
+  file contains `ipv4:` and `ipv6:` sections and the app requires both.
 - SELinux is `Permissive` until the next reboot (set by the trigger); `adbd`
   stays uid 2000, only the short-lived trigger process is root.
 - After a reboot everything is reset and the app sets it up again.
